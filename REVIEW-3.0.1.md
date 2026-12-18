@@ -35,7 +35,7 @@
 | 主题切换 | 星芒球短按设置卡 | ① | `Store.setThemeMode`、`HomeActivity` 主题 chips；R2-12 `recreate()` 重置卡片栈为残余低项 | 低（残余） | 保留 release |
 | 浏览器缓存与 Cookie 清理 | 星芒球短按设置卡 | ① | `HomeActivity.clearAppCache` 调 WebView/CookieManager；R2-10 主线程建 WebView 残余 | 中（残余） | 保留 release（后续移后台） |
 | 配置导出/导入 | 星芒球短按设置卡「配置」 | ② 有 bug 已修，但未真机验证 | `preview/kotlin/.../ConfigTransfer.kt`、`ConfigTransferFacade.kt`、`HomeActivity` SAF；`ConfigTransferTest` 15 例；R2-01/02/03/04/05/14 已修 | 高→已修 | **仅 preview**（真实实现不进 release） |
-| 检查更新与下载安装 | 设置卡「检查更新」/启动检查 | ①（代码+单测；真机未验） | `Update.kt`；`UpdateChannelTest` 12 例、`UpdateHardeningTest` 6 例；修复 R3-04/05/11/12/24 与 R3-08/09 | 中→已修 | 保留 release |
+| 检查更新与下载安装 | 设置卡「检查更新」/启动检查 | ⑤ 当前内置更新源失效（二轮实测）；代码加固+单测已过 | `Update.kt`；`UpdateChannelTest` 12 例、`UpdateHardeningTest` 6 例；修复 R3-04/05/11/12/24 与 R3-08/09。二轮实测内置 123pan 分享接口返回 5103「此分享不存在」/5107「分享已被取消」，端到端无法工作；见第六节第 6 项 | 外源失效（未修）；代码项已修 | 保留 release；需重建分享并替换 `SHARE_KEY/SHARE_URL` |
 | 反馈 | 星芒球长按管理栏 | release ① 系统浏览器；preview 内嵌 WebView ②/⑤ | release `HomeActivity.openFeedback` 改 `ACTION_VIEW`；preview `FeedbackActivity`；R2-07/08 随 preview 隔离 | 中 | release 只留系统浏览器；WebView **仅 preview** |
 | 运行日志导出 | 星芒球长按管理栏 | ① | `Log`/`EgLog` 内存缓存兜底（R3-03 已修）、`HomeActivity.exportLog` 写 MediaStore；R2-19 主线程拼接为残余低项 | 高→已修 | 保留 release |
 | preview MCP 服务 | preview 诊断页 MCP 卡 | ①（仅 preview） | `preview/kotlin/.../McpServer.kt`、`McpService.kt`；`McpInspectTest` 11 例；R3-02 令牌鉴权、R3-06 onDestroy 已修 | 高→已修 | **仅 preview**（原本即隔离，release dex 命中 0） |
@@ -192,6 +192,7 @@
 3. **真机验证缺口**：本轮全部结论未做真机（用户取消模拟器）。重点待验证：无障碍服务存活/浮层窗口、节点匹配坐标、Shizuku/Root、桌面 HOME 角色与快捷方式 pin、更新真实下载安装、SAF 导入导出、系统浏览器跳转、厂商 ROM。
 4. **残余中低缺陷**：R2-06 选择器主线程 PM、R2-10 清缓存主线程 WebView、R2-11 app 列表缓存、R2-12 主题重建丢卡片栈、R1-07 UsageEvents 同步、R4-06 Blur 主线程内存尖峰、R1-13 ActivityPageStore/ShortcutStore 并发、R4-13 浮层 inset、R4-11 动画清理。
 5. **构建环境注意**：当前工作区 FUSE（hpvs_fs）上测试结果目录偶发 `Stale file handle`，本轮用临时 init 脚本把测试结果重定向到 `/tmp` 规避；源码/构建脚本无此改动。
+6. **内置更新源已失效（二轮复核新增，外部事实）**：对 `Update.kt` 内置的 123pan 分享 `vzovjv-eF8bh` 实测，`share/get` 返回 `code=5103 此分享不存在`，`share/info` 返回 `code=5107 分享已被取消`。因此在用户重新创建分享并替换 `SHARE_KEY/SHARE_URL` 之前，「检查更新」会走到失败提示，下载/校验/安装无法端到端触发；本轮未改动更新源常量。另：本轮 R3-11 域名白名单收紧为 `https + *.123pan.cn`，若 123pan 下载接口返回的 `dispatchList.prefix` 使用其下载 CDN 域（例如 `cjjd15.com` / `123295.com`，WebDAV 下载已见此类跳转域），会被白名单拒绝，因分享已取消当前无法实测该前缀；恢复分享后需实测，必要时在保留逐跳校验与 SHA256 校验的前提下补充官方 CDN 域名白名单。
 
 ## 七、前端重构前置评估（MIUIX / Jetpack Compose）
 
@@ -209,3 +210,12 @@
 - 私有云：`/webdav/versions/3.0.1/` 与 `/webdav/versions/3.0.1-preview.1/`（各 4 件，旧版本目录保留）。
 - GitHub：仓库 https://github.com/ElegantGeek/AppReplacer ；Release https://github.com/ElegantGeek/AppReplacer/releases/tag/v3.0.1 与 https://github.com/ElegantGeek/AppReplacer/releases/tag/v3.0.1-preview.1 。
 - 文档：`CHANGELOG-3.0.1.md`、`CHANGELOG-3.0.1-preview.1.md`、根 `README.md` 已同步；`TEST-REPORT-3.0.md` 已改写为「未做真机验证（用户已取消模拟器路线）」。
+
+## 九、二轮复核（发布后）
+
+- **范围**：对照 3.0.1 最终提交 `c98234f`，复核 release 隔离路径、更新校验链路、提交内容与发布一致性；未改动 APK。
+- **release 隔离复核（代码阅读 + APK 静态）**：`HomeActivity.PreviewConfigBridge` 仅在 `BuildConfig.PREVIEW=true` 分支执行，release 中为常量假；`openFeedback()` 在 release 直接走系统浏览器；`SwapService`/`CaptureSession`/抓取入口与 `cmd/broadcast/wxmp` 保存校验均有 `!BuildConfig.PREVIEW` 或等价的 release 拒绝；3.0.1 release dex 对 preview 类/字符串命中 0、Manifest 无 `FeedbackActivity`/`McpService`，与 321 项单测结果一致（29 个 XML，0 failures / 0 errors）。
+- **发布一致性复核**：私有云两个版本目录各 4 件回读 `sha256sum -c` 全部 OK；根 `/webdav/README.md` 回读与本地新版一致且保留 3.0.0 及更早版本目录；GitHub `v3.0.1`（Latest、非 prerelease）与 `v3.0.1-preview.1`（Pre-release）各 4 资产，`gh release download` 后校验单全部 OK；旧 Release/旧云端目录未删。
+- **二轮新增问题 1（外部阻断，需处理）**：内置更新分享已取消（见第六节第 6 项），导致「检查更新与下载安装」在当前状态下不可用；属于外部分享失效而非代码回归，但影响该功能验收，需重建分享/替换常量后再复验。
+- **二轮新增问题 2（待验证风险）**：更新下载的 `*.123pan.cn` 白名单可能过窄（123pan 下载 CDN 常为 `cjjd15.com` / `123295.com`），因分享已取消无法实测真实 `prefix`；恢复分享后优先确认。
+- **结论**：代码修复与 preview 隔离未见回归；321 项单测全绿、双 APK 与云端/GitHub 资产哈希一致。上述 2 项为二轮复核新增的未闭环项，未阻塞发版，但「检查更新」需在修复外部分享后重新纳入已验证范围。
