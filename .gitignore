@@ -1,0 +1,29 @@
+# 密钥与本地凭证（严禁入库）
+keystore.properties
+keys/
+*.jks
+*.keystore
+local.properties
+.netrc
+.curlrc-*
+creds*.json
+upload-*.sh
+
+# 构建与缓存
+build/
+.gradle/
+.kotlin/
+app/build/
+rust/target/
+rust/vendor/EGLC/target/
+*.iml
+.idea/
+.DS_Store
+
+# 产物（只进 Release 资产，不进仓库）
+dist/
+/preview/
+*.apk
+*.aab
+*.tar.gz
+*.log

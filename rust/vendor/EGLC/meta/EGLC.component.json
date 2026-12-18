@@ -1,0 +1,177 @@
+{
+  "id": "EGLC",
+  "name": "Elegant Geek Log Core",
+  "version": "0.13.0",
+  "spec": "EGR-2.0",
+  "projectType": "single",
+  "kind": "rust-crate",
+  "language": "rust",
+  "summary": "Embeds audit events and diagnostics into host Rust projects; provides framed storage, query, stats and JSONL export.",
+  "capabilities": [
+    {
+      "id": "open",
+      "summary": "按宿主配置打开日志核心，选择同步/异步写入并创建分段目录",
+      "entry": "eglc::Core::open"
+    },
+    {
+      "id": "event",
+      "summary": "写入业务审计事件，带 phase、message、JSON fields 与线程会话 id",
+      "entry": "eglc::Core::event"
+    },
+    {
+      "id": "begin",
+      "summary": "开始成对操作，返回自动计算 duration_ns 并继承会话的 Op 守卫",
+      "entry": "eglc::Core::begin"
+    },
+    {
+      "id": "diag",
+      "summary": "写入开发诊断日志，按最低级别过滤；diag_error 只记稳定错误分类",
+      "entry": "eglc::Core::diag"
+    },
+    {
+      "id": "query",
+      "summary": "按流、级别、时间、action 前缀、关键字和 session 查询分页",
+      "entry": "eglc::Core::query"
+    },
+    {
+      "id": "export",
+      "summary": "按宿主项目名导出标准命名的 JSONL 文件",
+      "entry": "eglc::Core::export_default"
+    },
+    {
+      "id": "stats",
+      "summary": "返回记录数、字节数、分段数、丢弃数与时间范围；health 给出队列与写失败",
+      "entry": "eglc::Core::stats"
+    },
+    {
+      "id": "clear",
+      "summary": "按时间边界删除分段，0 表示清空全部",
+      "entry": "eglc::Core::clear"
+    },
+    {
+      "id": "mcp",
+      "summary": "可选 mcp feature：五个只读日志接口（triage / query_logs / sessions / stats / share_logs）；MCP 只是承载通道，已有 MCP 直接对接接口；`connect` 输出一键接入物",
+      "entry": "eglc::mcp::serve_stdio"
+    }
+  ],
+  "platforms": [
+    {
+      "id": "android",
+      "status": "supported"
+    },
+    {
+      "id": "ios",
+      "status": "source-only",
+      "reason": "Rust 组件源码可用；iOS 宿主的接入与演示列入后续迭代。"
+    },
+    {
+      "id": "harmony",
+      "status": "source-only",
+      "reason": "Rust 组件源码可用；HarmonyOS 宿主的接入与演示列入后续迭代。"
+    },
+    {
+      "id": "web",
+      "status": "supported"
+    },
+    {
+      "id": "windows",
+      "status": "source-only",
+      "reason": "Rust 组件源码可用；Windows 宿主的适配与演示列入后续迭代。"
+    },
+    {
+      "id": "macos",
+      "status": "source-only",
+      "reason": "Rust 组件源码可用；macOS 宿主的适配与演示列入后续迭代。"
+    },
+    {
+      "id": "linux",
+      "status": "source-only",
+      "reason": "Rust 组件源码可用；Linux 宿主的适配与演示列入后续迭代。"
+    }
+  ],
+  "ai": {
+    "entry": "meta/AGENTS.md",
+    "readOrder": [
+      "meta/AGENTS.md",
+      "meta/identity.json",
+      "meta/README.md",
+      "docs/API.md",
+      "docs/ADOPT.md",
+      "docs/MCP.md",
+      "docs/EXPORT.md",
+      "docs/REVIEW.md",
+      "docs/PLATFORMS.md",
+      "docs/EVENT_SCHEMA.md",
+      "docs/FORMAT.md",
+      "schema/eglc-log.schema.json",
+      "Cargo.toml",
+      "src/lib.rs",
+      "examples/minimal",
+      "demo.html"
+    ],
+    "apiDoc": "docs/API.md",
+    "adopt": "docs/ADOPT.md",
+    "example": "examples/minimal",
+    "schema": "schema/eglc-log.schema.json"
+  },
+  "versionSource": {
+    "kind": "cargo",
+    "path": "Cargo.toml",
+    "key": "package.version"
+  },
+  "contract": {
+    "symbols": [
+      "eglc::Config",
+      "eglc::Core",
+      "eglc::Core::open",
+      "eglc::Core::event",
+      "eglc::Core::begin",
+      "eglc::Core::diag",
+      "eglc::Core::query",
+      "eglc::Core::export_default",
+      "eglc::Core::export_bundle",
+      "eglc::Core::health",
+      "eglc::Core::start_session",
+      "eglc::Core::stats",
+      "eglc::Core::clear",
+      "eglc::export_file_name",
+      "eglc::mcp::serve_stdio",
+      "eglc::mcp::Options",
+      "eglc::Query",
+      "eglc::Level",
+      "eglc::Phase",
+      "eglc::Kind",
+      "eglc::Record",
+      "eglc::Health",
+      "eglc::Session",
+      "eglc::SupportBundle",
+      "eglc::filter_fields"
+    ]
+  },
+  "delivery": {
+    "bundle": "zip",
+    "bundleName": "EGLC-Elegant-Geek-Log-Core-v0.13.0-bundle.zip",
+    "demo": {
+      "mode": "web",
+      "platform": "web",
+      "entry": "demo.html",
+      "format": "single-html",
+      "name": "EGLC-Elegant-Geek-Log-Core-v0.13.0-demo.html"
+    },
+    "sourceExcludes": [
+      ".git",
+      "target",
+      "build",
+      ".gradle",
+      "dist",
+      "runtime",
+      "node_modules",
+      ".DS_Store",
+      "*.zip",
+      "*.log",
+      "logs",
+      "Cargo.lock"
+    ]
+  },
+  "slug": "eglc"
+}

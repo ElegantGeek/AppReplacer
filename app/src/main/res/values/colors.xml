@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 开屏遮罩：日间纯白，夜间纯黑。 -->
+    <color name="splash_background">#FFFFFFFF</color>
+</resources>

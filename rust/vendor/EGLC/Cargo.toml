@@ -1,0 +1,25 @@
+[package]
+name = "eglc"
+version = "0.13.0"
+edition = "2021"
+description = "EGLC: embeddable Rust log core for audit events, diagnostics, framed storage, query and JSONL export."
+license = "MIT"
+authors = ["ElegantGeek"]
+keywords = ["logging", "audit", "jsonl", "embedded"]
+categories = ["development-tools::debugging"]
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+log-bridge = ["dep:log"]
+mcp = []
+
+[[bin]]
+name = "eglc-mcp"
+path = "src/bin/eglc-mcp.rs"
+required-features = ["mcp"]
+
+[dependencies]
+log = { version = "0.4", optional = true, default-features = false, features = ["std"] }

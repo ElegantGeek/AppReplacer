@@ -1,0 +1,66 @@
+{
+  "id": "EGLC",
+  "name": "Elegant Geek Log Core",
+  "version": "0.13.0",
+  "spec": "EGR-2.0",
+  "projectType": "single",
+  "manifest": "meta/EGLC.component.json",
+  "resources": [
+    {
+      "id": "crate",
+      "path": "Cargo.toml",
+      "summary": "Rust crate 清单与版本源",
+      "entry": "Cargo.toml"
+    },
+    {
+      "id": "src",
+      "path": "src",
+      "summary": "可嵌入的日志核心实现",
+      "entry": "src/lib.rs"
+    },
+    {
+      "id": "docs",
+      "path": "docs",
+      "summary": "API、接入、导出命名与事件规范",
+      "entry": "docs/API.md"
+    },
+    {
+      "id": "examples",
+      "path": "examples/minimal",
+      "summary": "最小可运行宿主示例",
+      "entry": "examples/minimal/Cargo.toml"
+    },
+    {
+      "id": "demo",
+      "path": "demo.html",
+      "summary": "单文件 Web 演示",
+      "entry": "demo.html"
+    },
+    {
+      "id": "schema",
+      "path": "schema/eglc-log.schema.json",
+      "summary": "JSONL 记录 Schema",
+      "entry": "schema/eglc-log.schema.json"
+    },
+    {
+      "id": "identity",
+      "path": "meta/identity.json",
+      "summary": "作者、域名、命名空间与版权",
+      "entry": "meta/identity.json"
+    },
+    {
+      "id": "meta",
+      "path": "meta",
+      "summary": "AI 入口、README、清单与版本",
+      "entry": "meta/AGENTS.md"
+    },
+    {
+      "id": "brand",
+      "path": "assets/brand",
+      "summary": "开源仓库展示图标",
+      "entry": "assets/brand/eglc-icon-192.png"
+    }
+  ],
+  "deliverySpec": "EGR-4.0",
+  "slug": "eglc"
+}

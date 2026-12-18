@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:eglc:log-record:v1",
+  "title": "EGLC JSONL log record",
+  "description": "One line of an EGLC JSONL export. The file is UTF-8, no BOM, LF-terminated.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["seq", "ts_ns", "ts", "kind", "level", "phase", "action", "message", "fields", "session", "file", "line", "thread", "duration_ns"],
+  "properties": {
+    "seq": {"type": "integer", "minimum": 0, "description": "Monotonic record sequence within the process."},
+    "ts_ns": {"type": "integer", "minimum": 0, "description": "Unix timestamp in nanoseconds."},
+    "ts": {"type": "string", "format": "date-time", "description": "UTC RFC 3339 timestamp."},
+    "kind": {"type": "string", "enum": ["event", "diag"]},
+    "level": {"type": "string", "enum": ["trace", "debug", "info", "warn", "error", "fatal"]},
+    "phase": {"type": "string", "enum": ["start", "end", "fail", "info", "none"]},
+    "action": {"type": "string", "description": "event: action name; diag: target/module."},
+    "message": {"type": "string"},
+    "fields": {"type": "object", "description": "Caller-supplied JSON object. Core stores it verbatim."},
+    "session": {"type": "string", "description": "Thread-local session correlation id; empty when no session guard is active."},
+    "file": {"type": "string"},
+    "line": {"type": "integer", "minimum": 0},
+    "thread": {"type": "integer", "minimum": 0},
+    "duration_ns": {"type": "integer", "minimum": 0}
+  }
+}

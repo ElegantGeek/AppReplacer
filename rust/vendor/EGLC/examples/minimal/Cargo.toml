@@ -1,0 +1,12 @@
+[package]
+name = "eglc-minimal"
+version = "0.13.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "eglc-minimal"
+path = "src/main.rs"
+
+[dependencies]
+eglc = { path = "../.." }

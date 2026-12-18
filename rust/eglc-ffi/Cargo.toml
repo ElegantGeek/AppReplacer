@@ -1,0 +1,19 @@
+[package]
+name = "eglc-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "JNI bridge for EGLC on Android"
+license = "MIT"
+publish = false
+
+[lib]
+name = "eglc_ffi"
+crate-type = ["cdylib"]
+
+[dependencies]
+eglc = { path = "../vendor/EGLC" }
+jni = { version = "0.21", default-features = false }
+
+[features]
+default = []
+mcp = ["eglc/mcp"]
