@@ -19,9 +19,19 @@ class ShortcutActivity : Activity() {
             return
         }
         Log.add("Shortcut: ${rule.sourceValue} -> ${rule.targetValue}")
-        if (!Actions.launch(this, rule.targetKind, rule.targetValue)) {
-            Toast.makeText(this, "快捷方式打不开这个去处", Toast.LENGTH_SHORT).show()
-        }
-        finish()
+        val app = applicationContext
+        val kind = rule.targetKind
+        val value = rule.targetValue
+        // 实际启动放在工作线程：cmd 目标最长等待 1.5s su，Shizuku 也要等待，
+        // 不能在 onCreate 主线程同步阻塞。结果回主线程提示后立刻结束本 Activity。
+        Thread({
+            val ok = Actions.launch(app, kind, value)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!ok) {
+                    Toast.makeText(app, "快捷方式打不开这个去处", Toast.LENGTH_SHORT).show()
+                }
+                finish()
+            }
+        }, "shortcut-launch").start()
     }
 }

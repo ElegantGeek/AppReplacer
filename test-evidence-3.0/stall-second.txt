@@ -1,0 +1,53 @@
+# 第二轮启动停滞快照（重启后）
+Fri Dec 18 07:42:15 PM +08 2026
+
+## adb devices -l
+List of devices attached
+127.0.0.1:5555         offline transport_id:2
+emulator-5554          offline transport_id:3
+
+
+## qemu 进程
+  PID %CPU %MEM     ELAPSED COMMAND
+ 5022 96.2 35.8       52:39 qemu-system-x86
+
+## /proc/5022/io
+rchar: 5161796338
+wchar: 22219262
+syscr: 1443952
+syscw: 1313311
+read_bytes: 0
+write_bytes: 12288
+cancelled_write_bytes: 0
+
+## 镜像大小
+-rw-r--r-- 1 user user  196616 Dec 18 18:49 /tmp/avd/eg35.avd/cache.img.qcow2
+-rw-r--r-- 1 user user 2686976 Dec 18 19:41 /tmp/avd/eg35.avd/encryptionkey.img.qcow2
+-rw-r--r-- 1 user user  196608 Dec 18 18:49 /tmp/avd/eg35.avd/userdata-qemu.img.qcow2
+
+## 原始握手探测 5555
+CNXN 握手：adbd 未应答（timeout）
+
+## 主机资源
+               total        used        free      shared  buff/cache   available
+Mem:           7.9Gi       3.4Gi       4.2Gi        18Mi       340Mi       4.4Gi
+Swap:             0B          0B          0B
+ 19:42:15 up  2:09,  0 users,  load average: 0.98, 1.01, 1.00
+4
+
+## 系统镜像
+AndroidVersion.ApiLevel=35
+SystemImage.Abi=x86_64
+SystemImage.TagId=google_apis
+
+## watcher 轮询尾部
+[19:15:47 i=103] state=none boot=none userdata_qcow2=196608
+[19:16:03 i=104] state=none boot=none userdata_qcow2=196608
+[19:16:18 i=105] state=none boot=none userdata_qcow2=196608
+[19:16:33 i=106] state=none boot=none userdata_qcow2=196608
+[19:16:48 i=107] state=none boot=none userdata_qcow2=196608
+[19:17:04 i=108] state=none boot=none userdata_qcow2=196608
+[19:17:19 i=109] state=none boot=none userdata_qcow2=196608
+[19:17:34 i=110] state=none boot=none userdata_qcow2=196608
+[19:17:50 i=111] state=none boot=none userdata_qcow2=196608
+[19:18:05 i=112] state=none boot=none userdata_qcow2=196608

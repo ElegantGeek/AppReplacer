@@ -158,6 +158,8 @@ object CaptureSession {
                     armTimeout(expectedPkg)
                     return@Runnable
                 }
+                @Suppress("DEPRECATION")
+                runCatching { root.recycle() }
                 currentActivity = service.captureActivityClass(expectedPkg) ?: cls
                 if (!CaptureOverlay.showTrigger(service, expectedPkg, currentLabel)) {
                     Log.add("Capture: trigger show failed pkg=$expectedPkg")

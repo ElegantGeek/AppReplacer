@@ -272,8 +272,13 @@ object TargetDetect {
         if (kind.isEmpty()) {
             return TargetResolution(
                 "", "", "",
-                error = "无法识别：请输入活动页、链接、Intent、包名或命令"
+                error = "无法识别：请输入活动页、链接、Intent 或包名"
             )
+        }
+        // 命令目标依赖 Root 且需在主线程之外执行；正式版不提供创建/执行入口，
+        // 旧规则数据仍保留在存储里，切回预览版即可继续使用。
+        if (!BuildConfig.PREVIEW && (kind == "cmd" || kind == "broadcast")) {
+            return TargetResolution("", "", "", error = "命令目标仅在预览版提供")
         }
 
         return when (kind) {
@@ -472,33 +477,58 @@ object Store {
     private const val MARKS = "marks_json"
     private const val HIDE_RECENTS = "hide_recents"
     private const val THEME = "theme_mode"
+    private const val QUARANTINE_SUFFIX = "_quarantine"
+    private const val QUARANTINE_AT_SUFFIX = "_quarantine_at"
+
+    // 规则/标记的整表读写串行化，避免 UI 与后台路径交错 load-modify-save 丢更新。
+    private val lock = Any()
 
     fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun rules(ctx: Context): MutableList<Rule> {
+    private fun quarantine(ctx: Context, key: String, raw: String, error: Throwable) {
+        runCatching {
+            prefs(ctx).edit()
+                .putString(key + QUARANTINE_SUFFIX, raw)
+                .putLong(key + QUARANTINE_AT_SUFFIX, System.currentTimeMillis())
+                .apply()
+        }
+        Log.add("Store.$key parse failed (${error.javaClass.simpleName}); raw backup kept")
+    }
+
+    fun rules(ctx: Context): MutableList<Rule> = synchronized(lock) {
         val raw = prefs(ctx).getString(RULES, "[]") ?: "[]"
-        return try {
+        try {
             val arr = JSONArray(raw)
             MutableList(arr.length()) { Rule.from(arr.getJSONObject(it)) }
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
+            if (raw.isNotBlank() && raw != "[]") quarantine(ctx, RULES, raw, t)
             mutableListOf()
         }
     }
 
-    fun marks(ctx: Context): MutableList<Mark> {
+    fun marks(ctx: Context): MutableList<Mark> = synchronized(lock) {
         val raw = prefs(ctx).getString(MARKS, "[]") ?: "[]"
-        return try {
+        try {
             val arr = JSONArray(raw)
             MutableList(arr.length()) { Mark.from(arr.getJSONObject(it)) }
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
+            if (raw.isNotBlank() && raw != "[]") quarantine(ctx, MARKS, raw, t)
             mutableListOf()
         }
+    }
+
+    /** 最近一次损坏被隔离的原始 JSON，供诊断/恢复使用；没有则为 null。 */
+    fun quarantined(ctx: Context, marks: Boolean): String? {
+        val key = if (marks) MARKS else RULES
+        return prefs(ctx).getString(key + QUARANTINE_SUFFIX, null)
     }
 
     fun saveRules(ctx: Context, rules: List<Rule>) {
         val arr = JSONArray()
         rules.forEach { arr.put(it.json()) }
-        prefs(ctx).edit().putString(RULES, arr.toString()).apply()
+        synchronized(lock) {
+            prefs(ctx).edit().putString(RULES, arr.toString()).apply()
+        }
         // 规则一改，交换引擎的 3 秒缓存立刻失效，下一次事件/看门狗用新规则。
         SwapService.instance?.invalidateRuleCache()
     }
@@ -506,7 +536,9 @@ object Store {
     fun saveMarks(ctx: Context, marks: List<Mark>) {
         val arr = JSONArray()
         marks.forEach { arr.put(it.json()) }
-        prefs(ctx).edit().putString(MARKS, arr.toString()).apply()
+        synchronized(lock) {
+            prefs(ctx).edit().putString(MARKS, arr.toString()).apply()
+        }
         // 改标记后常驻 watcher 的 500ms 缓存立刻失效，下一次扫描用新标记。
         SwapService.instance?.invalidateMarkCache()
     }
@@ -559,6 +591,11 @@ object Log {
     fun init(ctx: Context) {
         if (attempted) return
         attempted = true
+        if (!EgLog.isLoaded()) {
+            // 当前 ABI 没有 native 库：纯内存缓存兜底，仍可记录/查看最近日志。
+            handle = 0L
+            return
+        }
         val version = runCatching {
             ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
         }.getOrNull().orEmpty().ifBlank { "unknown" }

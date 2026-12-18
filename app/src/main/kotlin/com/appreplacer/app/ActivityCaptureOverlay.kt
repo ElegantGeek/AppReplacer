@@ -242,11 +242,11 @@ object ActivityCaptureOverlay {
     }
 
     fun hideAll() {
-        main.removeCallbacks(ticker)
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post { hideAll() }
             return
         }
+        main.removeCallbacksAndMessages(null)
         hideCard()
         started = false
         currentCls = null

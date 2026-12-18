@@ -1,15 +1,14 @@
--keep class com.appreplacer.app.** { *; }
--keep class rikka.shizuku.** { *; }
--keep class moe.shizuku.** { *; }
+# 入口组件（AndroidManifest 声明，由系统实例化）：保留类与生命周期回调。
+-keep class com.appreplacer.app.App { public protected *; }
+-keep class com.appreplacer.app.HomeActivity { public protected *; }
+-keep class com.appreplacer.app.PinRequestActivity { public protected *; }
+-keep class com.appreplacer.app.ShortcutActivity { public protected *; }
+-keep class com.appreplacer.app.SwapService { public protected *; }
+-keep class com.appreplacer.app.UpdateFileProvider { public protected *; }
 
-# 与微信内部 Parcelable 同名的协议类，R8 不能改包名/类名/字段。
--keep class com.tencent.mm.plugin.appbrand.launching.params.LaunchParcel { *; }
--keep class com.tencent.mm.plugin.appbrand.report.AppBrandStatObject { *; }
--keepclassmembers class com.tencent.mm.plugin.appbrand.launching.params.LaunchParcel {
-    public static final android.os.Parcelable$Creator CREATOR;
-}
--keepclassmembers class com.tencent.mm.plugin.appbrand.report.AppBrandStatObject {
-    public static final android.os.Parcelable$Creator CREATOR;
-}
+# Shizuku SDK 与绑定 Provider。
+-keep class rikka.shizuku.** { public protected *; }
+-keep class moe.shizuku.** { public protected *; }
 
--keep class com.elegantgeek.eglc.EgLog { *; }
+# EGLC JNI 门面：native 符号按类/方法名绑定。
+-keep class com.elegantgeek.eglc.EgLog { public protected *; }

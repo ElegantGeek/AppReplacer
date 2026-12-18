@@ -1,0 +1,50 @@
+# 启动停滞证据（重启前快照）
+Fri Dec 18 06:48:22 PM +08 2026
+
+## adb devices -l
+List of devices attached
+127.0.0.1:5555         offline transport_id:2
+emulator-5554          offline transport_id:1
+
+
+## qemu 进程
+  PID %CPU %MEM     ELAPSED COMMAND
+ 1382 96.2 42.3    01:06:44 qemu-system-x86
+
+## /proc/1382/io
+rchar: 6675396600
+wchar: 25831380
+syscr: 1685899
+syscw: 1516544
+read_bytes: 0
+write_bytes: 16384
+cancelled_write_bytes: 0
+
+## /tmp/avd 镜像大小
+-rw-r--r-- 1 user user  196616 Dec 18 17:41 /tmp/avd/eg35.avd/cache.img.qcow2
+-rw-r--r-- 1 user user 3014656 Dec 18 18:48 /tmp/avd/eg35.avd/encryptionkey.img.qcow2
+-rw-r--r-- 1 user user  196608 Dec 18 17:41 /tmp/avd/eg35.avd/userdata-qemu.img.qcow2
+
+## 轮询日志尾部
+[18:43:28 i=21] state=none boot=none
+[18:43:49 i=22] state=none boot=none
+[18:44:09 i=23] state=none boot=none
+[18:44:29 i=24] state=none boot=none
+[18:44:50 i=25] state=none boot=none
+[18:45:10 i=26] state=none boot=none
+[18:45:30 i=27] state=none boot=none
+[18:45:50 i=28] state=none boot=none
+[18:46:11 i=29] state=none boot=none
+[18:46:31 i=30] state=none boot=none
+[18:46:51 i=31] state=none boot=none
+[18:47:11 i=32] state=none boot=none
+[18:47:32 i=33] state=none boot=none
+[18:47:52 i=34] state=none boot=none
+[18:48:12 i=35] state=none boot=none
+
+## 主机资源
+               total        used        free      shared  buff/cache   available
+Mem:           7.9Gi       4.0Gi       3.6Gi        18Mi       402Mi       3.9Gi
+Swap:             0B          0B          0B
+ 18:48:23 up  1:15,  0 users,  load average: 1.06, 1.01, 1.00
+4

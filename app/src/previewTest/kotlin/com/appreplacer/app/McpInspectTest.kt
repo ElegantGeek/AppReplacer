@@ -74,4 +74,22 @@ class McpInspectTest {
         val envelope = JSONObject(McpServer.errorEnvelope(null, -32603L, "internal"))
         assertTrue(envelope.isNull("id"))
     }
+
+    @Test fun authAcceptsExactBearerTokenOnly() {
+        assertTrue(McpServer.isAuthorizedHeader("Bearer abc123", "abc123"))
+        assertTrue(McpServer.isAuthorizedHeader("bearer  abc123 ", "abc123"))
+        assertTrue(!McpServer.isAuthorizedHeader("Bearer abc124", "abc123"))
+        assertTrue(!McpServer.isAuthorizedHeader("abc123", "abc123"))
+        assertTrue(!McpServer.isAuthorizedHeader(null, "abc123"))
+        assertTrue(!McpServer.isAuthorizedHeader("Bearer ", "abc123"))
+        assertTrue(!McpServer.isAuthorizedHeader("Bearer abc", ""))
+    }
+
+    @Test fun tokenIs32HexAndRotatesPerCall() {
+        val a = McpServer.newToken()
+        val b = McpServer.newToken()
+        assertEquals(32, a.length)
+        assertTrue(a.all { it in "0123456789abcdef" })
+        assertTrue(a != b)
+    }
 }

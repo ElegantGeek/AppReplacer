@@ -1,0 +1,17 @@
+# APK 本地静态校验（安装前）
+Fri Dec 18 05:55:56 PM +08 2026
+
+文件: /home/user/Doubao/chats/38461051348973058/AppReplacer/dist/elegantgeek-appreplacer-3.0.0-android.apk
+SHA-256: 18ed4159ac26cda5b5fd9b5676de976ad24215c5d76de3ac95b8cc9e2d5e265a
+
+## aapt2 badging
+package: name='com.appreplacer.app' versionCode='170' versionName='3.0.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+targetSdkVersion:'34'
+application-label:'替换应用'
+launchable-activity: name='com.appreplacer.app.HomeActivity'  label='' icon=''
+
+## apksigner
+Signer #1 certificate DN: CN=Elegant Geek, O=EGD, C=CN
+Signer #1 certificate SHA-256 digest: 91f8bb74ebcd2535c3462eec5c31e021d82bf4701c4207c7fd39d0ac72a5cc71
+Signer #1 certificate SHA-1 digest: 62fb2a4ef302ed0001043545ab320a4a6eec07d1
+Signer #1 certificate MD5 digest: 698ee1869ceaed167f8d47c6f4314278

@@ -273,6 +273,8 @@ object CaptureOverlay {
         hideCard()
         hidePick()
         removeTrigger()
+        // 清空本对象自己的主线程队列，避免 hideAll 之后残留的 show 回调重新复活旧浮层引用。
+        main.removeCallbacksAndMessages(null)
         picking = false
         selected = -1
         snapshot = null
@@ -305,7 +307,7 @@ object CaptureOverlay {
         targetActivity = service.captureActivityClass(pkg) ?: activity
         screenW = service.resources.displayMetrics.widthPixels
         screenH = service.resources.displayMetrics.heightPixels
-        snapshot = captureSnapshot(service, pkg) ?: snapshot
+        snapshot = captureSnapshot(service, pkg) ?: NodeSnapshot.empty()
         drawView?.invalidate()
         return openCard(CardKind.CONTROL, null)
     }

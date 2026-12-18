@@ -18,7 +18,7 @@ class App : Application() {
         // Debug-only MCP endpoint, hosted in a foreground service so the
         // socket survives the UI going to the background. Release has no such
         // class and R8 removes this constant-false branch.
-        if (BuildConfig.DEBUG) runCatching {
+        if (BuildConfig.PREVIEW) runCatching {
             val cls = Class.forName("com.appreplacer.app.McpService")
             val intent = Intent(this, cls)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)

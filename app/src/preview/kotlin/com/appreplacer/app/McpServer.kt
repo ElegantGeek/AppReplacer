@@ -19,7 +19,9 @@ import java.nio.charset.StandardCharsets
  * forwards POST /mcp JSON-RPC bodies to the EGLC MCP core through [McpBridge].
  *
  * Release builds do not contain this class; App reaches it by reflection only
- * when BuildConfig.DEBUG is true.
+ * when BuildConfig.PREVIEW is true. Every request must carry the per-process
+ * random bearer token shown on the diagnostics card (loopback alone does not
+ * isolate other apps on the same device).
  */
 object McpServer {
     private const val PREFERRED_PORT = 8765
@@ -32,6 +34,7 @@ object McpServer {
     @Volatile private var loop: Thread? = null
     @Volatile private var requests = 0
     @Volatile private var lastMethod = ""
+    @Volatile private var token = ""
     private var lastLogMethod = ""
     private var lastLogAt = 0L
     private val logLock = Any()
@@ -55,6 +58,7 @@ object McpServer {
             }
         }
         server = socket
+        if (token.isBlank()) token = newToken()
         val dir = File(ctx.filesDir, "eglc").absolutePath
         loop = Thread({
             try {
@@ -81,6 +85,28 @@ object McpServer {
     @JvmStatic
     fun endpoint(): String = LOOPBACK
 
+    /** 本进程随机访问令牌；预览诊断卡展示给用户复制，重启服务后轮换。 */
+    @JvmStatic
+    fun token(): String = token
+
+    internal fun newToken(): String {
+        val bytes = ByteArray(16)
+        java.security.SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** 仅接受 `Authorization: Bearer <token>`，长度相同才做逐字节比较。 */
+    internal fun isAuthorizedHeader(header: String?, expected: String): Boolean {
+        if (header.isNullOrBlank() || expected.isBlank()) return false
+        val prefix = "Bearer "
+        if (!header.startsWith(prefix, ignoreCase = true)) return false
+        val given = header.substring(prefix.length).trim()
+        if (given.length != expected.length) return false
+        var diff = 0
+        for (i in given.indices) diff = diff or (given[i].code xor expected[i].code)
+        return diff == 0
+    }
+
     /** `running|port|requests|last_method`, readable through reflection. */
     @JvmStatic
     fun info(): String {
@@ -100,6 +126,9 @@ object McpServer {
         val socket = server
         server = null
         loop = null
+        token = ""
+        requests = 0
+        lastMethod = ""
         runCatching { socket?.close() }
         Log.add("MCP: stopped")
     }
@@ -156,15 +185,29 @@ object McpServer {
 
             val requestLine = readLine(input) ?: return
             var contentLength = 0
+            var duplicateLength = false
+            var authorization: String? = null
             while (true) {
                 val line = readLine(input) ?: break
                 if (line.isEmpty()) break
                 val colon = line.indexOf(':')
-                if (colon > 0 && line.substring(0, colon).trim().equals("Content-Length", ignoreCase = true)) {
-                    contentLength = line.substring(colon + 1).trim().toIntOrNull() ?: 0
+                if (colon > 0) {
+                    val name = line.substring(0, colon).trim()
+                    val value = line.substring(colon + 1).trim()
+                    when {
+                        name.equals("Content-Length", ignoreCase = true) -> {
+                            if (contentLength != 0) duplicateLength = true
+                            contentLength = value.toIntOrNull() ?: -1
+                        }
+                        name.equals("Authorization", ignoreCase = true) -> authorization = value
+                    }
                 }
             }
 
+            if (duplicateLength) {
+                respond(socket, 400, "Bad Request", null)
+                return
+            }
             if (contentLength < 0 || contentLength > MAX_BODY) {
                 respond(socket, 413, "Payload Too Large", null)
                 return
@@ -176,6 +219,10 @@ object McpServer {
             val path = parts.getOrElse(1) { "" }.substringBefore('?')
             if (method != "POST" || path != "/mcp") {
                 respond(socket, 404, "Not Found", null)
+                return
+            }
+            if (!isAuthorizedHeader(authorization, token)) {
+                respond(socket, 401, "Unauthorized", null)
                 return
             }
 

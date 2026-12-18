@@ -114,7 +114,8 @@ object Actions {
                     Intent(Intent.ACTION_VIEW, Uri.parse(raw)), 0
                 ).isNotEmpty()
             }
-            "wxmp", "alimp" -> MiniPrograms.validationError(target) == null
+            "wxmp" -> BuildConfig.PREVIEW && MiniPrograms.validationError(target) == null
+            "alimp" -> MiniPrograms.validationError(target) == null
             "shortcut" -> ShortcutStore(ctx).find(target) != null
             else -> true
         }
@@ -142,7 +143,12 @@ object Actions {
                 val raw = if (target.contains("://")) target else "https://$target"
                 ok(start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(raw))))
             }
-            "wxmp" -> ok(launchWxmp(ctx, target))
+            "wxmp" -> if (!BuildConfig.PREVIEW) {
+                Log.add("wxmp target is preview-only, skipped")
+                LaunchOutcome.SKIPPED
+            } else {
+                ok(launchWxmp(ctx, target))
+            }
             "alimp" -> ok(launchAlipayMp(ctx, target))
             "shortcut" -> {
                 val entry = ShortcutStore(ctx).find(target)
@@ -168,13 +174,18 @@ object Actions {
                 }
             }
             "broadcast" -> {
-                // 旧规则兼容：新智能识别不再生成广播。
-                val parts = target.split("|", limit = 2)
-                if (parts[0].isBlank()) LaunchOutcome.FAILED
-                else {
-                    val i = Intent(parts[0].trim())
-                    if (parts.size == 2 && parts[1].isNotBlank()) i.setPackage(parts[1].trim())
-                    ok(runCatching { ctx.sendBroadcast(i) }.isSuccess)
+                // 旧广播规则兼容；正式版只读保留数据，不再执行隐式广播。
+                if (!BuildConfig.PREVIEW) {
+                    Log.add("broadcast target is preview-only, skipped")
+                    LaunchOutcome.SKIPPED
+                } else {
+                    val parts = target.split("|", limit = 2)
+                    if (parts[0].isBlank()) LaunchOutcome.FAILED
+                    else {
+                        val i = Intent(parts[0].trim())
+                        if (parts.size == 2 && parts[1].isNotBlank()) i.setPackage(parts[1].trim())
+                        ok(runCatching { ctx.sendBroadcast(i) }.isSuccess)
+                    }
                 }
             }
             "intent" -> {
@@ -197,7 +208,14 @@ object Actions {
                     ok(start(ctx, i))
                 }
             }
-            "cmd" -> if (target.isBlank()) LaunchOutcome.FAILED else ok(runShell(target))
+            "cmd" -> when {
+                target.isBlank() -> LaunchOutcome.FAILED
+                !BuildConfig.PREVIEW -> {
+                    Log.add("cmd target is preview-only, skipped")
+                    LaunchOutcome.SKIPPED
+                }
+                else -> ok(runShell(target))
+            }
             else -> {
                 val i = if (targetPkg.isBlank()) null
                 else LaunchTargets.forPackage(ctx.packageManager, targetPkg)
@@ -285,37 +303,47 @@ object Actions {
             // LaunchParcel 是 Parcelable，普通 am start 传不了，必须走 Shizuku
             // UserService 在 shell UID 进程里 startActivity。
             val app = ctx.applicationContext
+            // 不再立刻 return true：等 worker 真正把 token/Shizuku 投递跑完（最多 2.5s），
+            // 失败时返回 false，避免上层按成功武装会话锁导致“该跳没跳”。
+            val done = java.util.concurrent.CountDownLatch(1)
+            val accepted = java.util.concurrent.atomic.AtomicBoolean(false)
             Thread({
-                val appId = MiniPrograms.wechatAppId(target).orEmpty()
-                val path = raw.path?.removePrefix("/")?.trim().orEmpty()
-                Log.add("WX launch: ${raw.userName} appId=$appId path=$path")
+                try {
+                    val appId = MiniPrograms.wechatAppId(target).orEmpty()
+                    val path = raw.path?.removePrefix("/")?.trim().orEmpty()
+                    Log.add("WX launch: ${raw.userName} appId=$appId path=$path")
 
-                // 首选微信自己给 OEM 桌面准备的 WX_SHORTCUT Intent：
-                // getWxaInfo 返回的 token 是 h.Ej(appId, uin)，可直接投给导出的
-                // WXShortcutEntryActivity，走本地 StartAppBrandUIFromOuterEvent。
-                val hit = WeChatWxaShortcut.find(app, raw.userName, appId)
-                if (hit != null && WeChatWxaShortcut.launch(app, hit)) {
-                    Log.add("WX shortcut accepted: ${raw.userName}")
-                    return@Thread
-                }
+                    // 首选微信自己给 OEM 桌面准备的 WX_SHORTCUT Intent：
+                    // getWxaInfo 返回的 token 是 h.Ej(appId, uin)，可直接投给导出的
+                    // WXShortcutEntryActivity，走本地 StartAppBrandUIFromOuterEvent。
+                    val hit = WeChatWxaShortcut.find(app, raw.userName, appId)
+                    if (hit != null && WeChatWxaShortcut.launch(app, hit)) {
+                        Log.add("WX shortcut accepted: ${raw.userName}")
+                        accepted.set(true)
+                        return@Thread
+                    }
 
-                // 没有本地使用记录 / 快捷方式 token 时，保留旧 Shizuku 代理作为兜底，
-                // 但未导出 AppBrandLaunchProxyUI 在 shell UID 下会被系统拒绝。
-                if (!ShizukuIntentLauncher.available(app)) {
-                    Log.add("WX proxy unavailable: Shizuku/Root not ready")
-                    toast(app, "微信里还没找到该小程序的快捷方式；先在微信打开一次，或授权 Shizuku")
-                    return@Thread
-                }
-                Log.add("WX proxy fallback: ${raw.userName} appId=$appId path=$path")
-                if (ShizukuIntentLauncher.launchWx(app, raw.userName + "@app", appId, path)) {
-                    Log.add("WX proxy accepted: ${raw.userName}")
-                } else {
-                    val reason = ShizukuIntentLauncher.failure()
-                    Log.add("WX proxy failed: ${raw.userName} ($reason)")
-                    toast(app, "微信小程序拉起失败：$reason")
+                    // 没有本地使用记录 / 快捷方式 token 时，保留旧 Shizuku 代理作为兜底，
+                    // 但未导出 AppBrandLaunchProxyUI 在 shell UID 下会被系统拒绝。
+                    if (!ShizukuIntentLauncher.available(app)) {
+                        Log.add("WX proxy unavailable: Shizuku/Root not ready")
+                        toast(app, "微信里还没找到该小程序的快捷方式；先在微信打开一次，或授权 Shizuku")
+                        return@Thread
+                    }
+                    Log.add("WX proxy fallback: ${raw.userName} appId=$appId path=$path")
+                    if (ShizukuIntentLauncher.launchWx(app, raw.userName + "@app", appId, path)) {
+                        Log.add("WX proxy accepted: ${raw.userName}")
+                        accepted.set(true)
+                    } else {
+                        val reason = ShizukuIntentLauncher.failure()
+                        Log.add("WX proxy failed: ${raw.userName} ($reason)")
+                        toast(app, "微信小程序拉起失败：$reason")
+                    }
+                } finally {
+                    done.countDown()
                 }
             }, "wxmp-launch").start()
-            return true
+            return done.await(2500, TimeUnit.MILLISECONDS) && accepted.get()
         }
         val uri = Uri.parse(target)
         val intent = Intent(Intent.ACTION_VIEW, uri)

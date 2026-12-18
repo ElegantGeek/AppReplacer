@@ -10,9 +10,10 @@ import android.graphics.Paint
 object Blur {
 
     fun of(src: Bitmap, radius: Int = 8, passes: Int = 3): Bitmap {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return src
         val w = src.width
         val h = src.height
-        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val out = src.copy(Bitmap.Config.ARGB_8888, true) ?: return src
         val pix = IntArray(w * h)
         out.getPixels(pix, 0, w, 0, 0, w, h)
         repeat(passes) { boxBlur(pix, w, h, radius) }

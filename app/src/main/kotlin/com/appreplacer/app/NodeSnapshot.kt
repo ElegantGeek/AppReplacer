@@ -25,6 +25,9 @@ interface RawNode {
     val childCount: Int
 
     fun child(index: Int): RawNode?
+
+    /** 释放底层原生节点；纯数据实现为空操作。 */
+    fun release() {}
 }
 
 /** 纯数据节点，供单测和后续离线分析使用。 */
@@ -113,59 +116,63 @@ data class NodeSnapshot(
 
             fun walk(raw: RawNode?, depth: Int, parentIndex: Int, indexInParent: Int, walkDepth: Int) {
                 if (raw == null) return
-                // walkDepth 是绝对遍历深度，即使中间节点被包过滤也递增；
-                // depth 仍是进入快照后的相对深度，保持现有 UI / 测试语义。
-                if (walkDepth > maxDepth) {
-                    truncated = true
-                    return
-                }
-                if (out.size >= maxNodes) {
-                    truncated = true
-                    return
-                }
-
-                val pkg = safeString { raw.packageName }
-                val include = pkg == targetPkg && pkg != selfPkg && pkg != systemUiPkg
-                if (!include) {
-                    when (pkg) {
-                        selfPkg -> droppedSelf++
-                        systemUiPkg -> droppedSystemUi++
-                        else -> droppedOther++
+                try {
+                    // walkDepth 是绝对遍历深度，即使中间节点被包过滤也递增；
+                    // depth 仍是进入快照后的相对深度，保持现有 UI / 测试语义。
+                    if (walkDepth > maxDepth) {
+                        truncated = true
+                        return
                     }
+                    if (out.size >= maxNodes) {
+                        truncated = true
+                        return
+                    }
+
+                    val pkg = safeString { raw.packageName }
+                    val include = pkg == targetPkg && pkg != selfPkg && pkg != systemUiPkg
+                    if (!include) {
+                        when (pkg) {
+                            selfPkg -> droppedSelf++
+                            systemUiPkg -> droppedSystemUi++
+                            else -> droppedOther++
+                        }
+                        repeat(safeInt({ raw.childCount }, 0)) { i ->
+                            walk(raw.child(i), depth, parentIndex, i, walkDepth + 1)
+                        }
+                        return
+                    }
+
+                    val itemIndex = out.size
+                    val item = Node(
+                        index = itemIndex,
+                        parent = parentIndex,
+                        depth = depth,
+                        className = safeString { raw.className },
+                        viewId = safeString { raw.viewId },
+                        text = safeString { raw.text },
+                        desc = safeString { raw.contentDescription },
+                        bounds = safeBounds { raw.bounds },
+                        clickable = safeBool { raw.clickable },
+                        visible = safeBool { raw.visible },
+                        pkg = pkg,
+                        indexInParent = safeInt({ raw.indexInParent }, indexInParent).takeIf { it >= 0 } ?: indexInParent,
+                        childCount = safeInt({ raw.childCount }, 0),
+                        children = emptyList()
+                    )
+                    out.add(item)
+                    if (depth > maxDepthSeen) maxDepthSeen = depth
+
+                    val childIndexes = ArrayList<Int>()
                     repeat(safeInt({ raw.childCount }, 0)) { i ->
-                        walk(raw.child(i), depth, parentIndex, i, walkDepth + 1)
+                        val before = out.size
+                        walk(raw.child(i), depth + 1, itemIndex, i, walkDepth + 1)
+                        if (out.size > before) childIndexes.add(before)
                     }
-                    return
-                }
-
-                val itemIndex = out.size
-                val item = Node(
-                    index = itemIndex,
-                    parent = parentIndex,
-                    depth = depth,
-                    className = safeString { raw.className },
-                    viewId = safeString { raw.viewId },
-                    text = safeString { raw.text },
-                    desc = safeString { raw.contentDescription },
-                    bounds = safeBounds { raw.bounds },
-                    clickable = safeBool { raw.clickable },
-                    visible = safeBool { raw.visible },
-                    pkg = pkg,
-                    indexInParent = safeInt({ raw.indexInParent }, indexInParent).takeIf { it >= 0 } ?: indexInParent,
-                    childCount = safeInt({ raw.childCount }, 0),
-                    children = emptyList()
-                )
-                out.add(item)
-                if (depth > maxDepthSeen) maxDepthSeen = depth
-
-                val childIndexes = ArrayList<Int>()
-                repeat(safeInt({ raw.childCount }, 0)) { i ->
-                    val before = out.size
-                    walk(raw.child(i), depth + 1, itemIndex, i, walkDepth + 1)
-                    if (out.size > before) childIndexes.add(before)
-                }
-                if (childIndexes.isNotEmpty()) {
-                    out[itemIndex] = item.copy(children = childIndexes.toList())
+                    if (childIndexes.isNotEmpty()) {
+                        out[itemIndex] = item.copy(children = childIndexes.toList())
+                    }
+                } finally {
+                    raw.release()
                 }
             }
 
@@ -220,6 +227,8 @@ data class NodeSnapshot(
                 null
             }
             if (rootPkg.isNullOrBlank()) {
+                @Suppress("DEPRECATION")
+                runCatching { root.recycle() }
                 return empty(SystemClock.elapsedRealtime() - started)
             }
             return try {
@@ -289,6 +298,11 @@ private class AndroidRawNode(private val node: AccessibilityNodeInfo) : RawNode 
         node.getChild(index)?.let { AndroidRawNode(it) }
     } catch (_: Throwable) {
         null
+    }
+
+    override fun release() {
+        @Suppress("DEPRECATION")
+        runCatching { node.recycle() }
     }
 
     private inline fun <T> read(block: () -> T, fallback: T): T =

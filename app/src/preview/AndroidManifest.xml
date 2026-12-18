@@ -4,6 +4,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
+        <!-- 内嵌反馈 WebView 仅预览通道编译；正式版反馈入口改为系统浏览器。 -->
+        <activity
+            android:name=".FeedbackActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".McpService"
             android:exported="false"

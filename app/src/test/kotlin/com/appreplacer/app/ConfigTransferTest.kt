@@ -115,4 +115,73 @@ class ConfigTransferTest {
         assertTrue(name.startsWith("appreplacer-config-"))
         assertTrue(name.endsWith(".json"))
     }
+
+    @Test fun rejectsRuleWithUnknownKind() {
+        val rule = org.json.JSONObject().apply {
+            put("id", "r1"); put("sourceKind", "app"); put("sourceValue", "com.src")
+            put("targetKind", "unknown"); put("targetValue", "com.tgt"); put("enabled", true)
+        }
+        val root = org.json.JSONObject().apply {
+            put("format", 1); put("version", "3.0.1")
+            put("rules", org.json.JSONArray().put(rule)); put("marks", org.json.JSONArray())
+            put("shortcuts", org.json.JSONArray()); put("activityPages", org.json.JSONArray())
+            put("prefs", org.json.JSONObject().apply { put("theme", "system"); put("hideRecents", false) })
+        }
+        assertTrue(ConfigTransfer.parse(root.toString()).isFailure)
+    }
+
+    @Test fun rejectsRuleWithWrongEnabledType() {
+        val rule = org.json.JSONObject().apply {
+            put("id", "r1"); put("sourceKind", "app"); put("sourceValue", "com.src")
+            put("targetKind", "app"); put("targetValue", "com.tgt"); put("enabled", "yes")
+        }
+        val root = org.json.JSONObject().apply {
+            put("format", 1); put("version", "3.0.1")
+            put("rules", org.json.JSONArray().put(rule)); put("marks", org.json.JSONArray())
+            put("shortcuts", org.json.JSONArray()); put("activityPages", org.json.JSONArray())
+            put("prefs", org.json.JSONObject().apply { put("theme", "system"); put("hideRecents", false) })
+        }
+        assertTrue(ConfigTransfer.parse(root.toString()).isFailure)
+    }
+
+    @Test fun rejectsDuplicateRuleIds() {
+        val rule = org.json.JSONObject().apply {
+            put("id", "dup"); put("sourceKind", "app"); put("sourceValue", "com.src")
+            put("targetKind", "app"); put("targetValue", "com.tgt"); put("enabled", true)
+        }
+        val root = org.json.JSONObject().apply {
+            put("format", 1); put("version", "3.0.1")
+            put("rules", org.json.JSONArray().put(rule).put(rule))
+            put("marks", org.json.JSONArray())
+            put("shortcuts", org.json.JSONArray()); put("activityPages", org.json.JSONArray())
+            put("prefs", org.json.JSONObject().apply { put("theme", "system"); put("hideRecents", false) })
+        }
+        assertTrue(ConfigTransfer.parse(root.toString()).isFailure)
+    }
+
+    @Test fun rejectsNodeMarkWithoutSelector() {
+        val mark = org.json.JSONObject().apply {
+            put("id", "m1"); put("pkg", "com.src"); put("markKind", Mark.KIND_NODE)
+        }
+        val root = org.json.JSONObject().apply {
+            put("format", 1); put("version", "3.0.1")
+            put("rules", org.json.JSONArray()); put("marks", org.json.JSONArray().put(mark))
+            put("shortcuts", org.json.JSONArray()); put("activityPages", org.json.JSONArray())
+            put("prefs", org.json.JSONObject().apply { put("theme", "system"); put("hideRecents", false) })
+        }
+        assertTrue(ConfigTransfer.parse(root.toString()).isFailure)
+    }
+
+    @Test fun rejectsInvalidShortcutSource() {
+        val sc = org.json.JSONObject().apply {
+            put("packageName", "com.tgt"); put("shortcutId", "sc1"); put("source", "注入")
+        }
+        val root = org.json.JSONObject().apply {
+            put("format", 1); put("version", "3.0.1")
+            put("rules", org.json.JSONArray()); put("marks", org.json.JSONArray())
+            put("shortcuts", org.json.JSONArray().put(sc)); put("activityPages", org.json.JSONArray())
+            put("prefs", org.json.JSONObject().apply { put("theme", "system"); put("hideRecents", false) })
+        }
+        assertTrue(ConfigTransfer.parse(root.toString()).isFailure)
+    }
 }

@@ -21,9 +21,16 @@ import org.json.JSONObject
  *   explicit `no active session on this thread` error (JSON).
  */
 object EgLog {
+    @Volatile private var loaded = false
+
     init {
-        System.loadLibrary("eglc_ffi")
+        // 库缺失/ABI 不匹配时把错误吞在对象初始化里，避免 ExceptionInInitializerError
+        // 传染整个类（后续任何引用都变 NoClassDefFoundError）；调用方按 isLoaded() 降级。
+        loaded = runCatching { System.loadLibrary("eglc_ffi") }.isSuccess
     }
+
+    @JvmStatic
+    fun isLoaded(): Boolean = loaded
 
     @JvmStatic
     external fun nativeOpen(

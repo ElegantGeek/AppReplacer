@@ -28,6 +28,11 @@ class McpService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onDestroy() {
+        McpServer.stop()
+        super.onDestroy()
+    }
+
     private fun buildNotification(): Notification {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
@@ -52,7 +57,7 @@ class McpService : Service() {
         return builder
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("MCP 监听中")
-            .setContentText("预览专属；仅监听 127.0.0.1:8765，不对局域网开放")
+            .setContentText("预览专属；仅监听 127.0.0.1 回环，端口与令牌见应用诊断页")
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)

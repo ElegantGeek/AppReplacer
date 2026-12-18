@@ -66,6 +66,8 @@ private const val SHIZUKU_REQUEST_CODE = 4097
 private const val SHORTCUT_ROLE_REQUEST = 4098
 private const val EXPORT_CONFIG_REQUEST = 4099
 private const val IMPORT_CONFIG_REQUEST = 4100
+private const val FEEDBACK_FORM_URL = "https://yunbiz.wps.cn/c/collect/cWnVfCoOzv4"
+private const val CONFIG_FILE_MAX_BYTES = 2 * 1024 * 1024
 
 /**
  * 识别组收起态标题：应用名 + 分类型数量。数量口径以标记为准；
@@ -511,6 +513,9 @@ class HomeActivity : Activity() {
 
     /** 智能卡片里的抓取入口：选完目标应用直接拉起它，会话由 G6 的抓取浮层接管。 */
     private fun beginCapture(activity: Boolean) {
+        // 控件抓取 / 活动页记录会话仅在预览通道提供：真机耗时与坐标换算尚未验证，
+        // 正式版保留已有节点标记与活动页数据的读取/匹配，不提供新建入口。
+        if (!BuildConfig.PREVIEW) return
         if (!SwapService.isOn(this@HomeActivity)) {
             Toast.makeText(this@HomeActivity, "先开启无障碍服务，再抓取", Toast.LENGTH_SHORT).show()
             return
@@ -1094,9 +1099,9 @@ class HomeActivity : Activity() {
         logCard.isFocusable = true
         logCard.contentDescription = "运行日志，查看全部"
         logCard.setOnClickListener { openLogCard() }
-        column.addView(logCard, linearParams(bottom = if (BuildConfig.DEBUG) 10 else 30))
+        column.addView(logCard, linearParams(bottom = if (BuildConfig.PREVIEW) 10 else 30))
 
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.PREVIEW) {
             val mcpClass = runCatching {
                 Class.forName("com.appreplacer.app.McpServer")
             }.getOrNull()
@@ -1114,6 +1119,9 @@ class HomeActivity : Activity() {
             val portText = if (mcpPort > 0) mcpPort.toString() else "—"
             val mcpHost = runCatching {
                 mcpClass?.getMethod("endpoint")?.invoke(null) as? String
+            }.getOrNull().orEmpty()
+            val mcpToken = runCatching {
+                mcpClass?.getMethod("token")?.invoke(null) as? String
             }.getOrNull().orEmpty()
             val mcpAddress = if (mcpHost.isNotEmpty()) "http://$mcpHost:$portText/mcp" else "http://127.0.0.1:$portText/mcp"
 
@@ -1177,6 +1185,15 @@ class HomeActivity : Activity() {
             mcpBox.addView(mcpTitle)
             mcpBox.addView(divider(this, skin))
             mcpBox.addView(mcpRow(mcpAddress, mcpAddress))
+            if (mcpToken.isNotEmpty()) {
+                mcpBox.addView(TextView(this).apply {
+                    text = "Authorization: Bearer $mcpToken"
+                    setTextSize(10.5f)
+                    setTextColor(skin.faint)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(18f), dp(4f), dp(18f), dp(4f))
+                })
+            }
             mcpBox.addView(TextView(this).apply {
                 text = if (mcpRequests > 0) {
                     "5 个只读工具 · 已处理 $mcpRequests 次请求 · 最近 ${mcpLast.ifBlank { "—" }}"
@@ -1188,7 +1205,7 @@ class HomeActivity : Activity() {
                 setPadding(dp(18f), dp(5f), dp(18f), dp(5f))
             })
             mcpBox.addView(TextView(this).apply {
-                text = "debug 专属；单一地址，Mesh 直连"
+                text = "预览专属；仅 127.0.0.1 回环，请求需带本机随机令牌"
                 setTextSize(10.5f)
                 setTextColor(skin.faint)
                 setPadding(dp(18f), dp(4f), dp(18f), dp(15f))
@@ -1437,20 +1454,23 @@ class HomeActivity : Activity() {
         pref.addView(themeRow)
         body.addView(pref)
 
-        body.addView(sectionLabel("配置"))
-        val config = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        config.addView(settingsActionRow(
-            "导出配置",
-            "规则、标记、快捷方式与偏好存为 JSON 文件",
-            "导出"
-        ) { exportConfig() })
-        config.addView(settingsActionRow(
-            "导入配置",
-            "校验通过后整体覆盖现有配置",
-            "导入",
-            topMargin = 8f
-        ) { importConfig() })
-        body.addView(config)
+        // 配置导出/导入整体只在预览通道编译与展示（ConfigTransfer 位于 preview 源码集）。
+        if (BuildConfig.PREVIEW) {
+            body.addView(sectionLabel("配置"))
+            val config = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            config.addView(settingsActionRow(
+                "导出配置",
+                "规则、标记、快捷方式与偏好存为 JSON 文件",
+                "导出"
+            ) { exportConfig() })
+            config.addView(settingsActionRow(
+                "导入配置",
+                "校验通过后整体覆盖现有配置",
+                "导入",
+                topMargin = 8f
+            ) { importConfig() })
+            body.addView(config)
+        }
 
         body.addView(sectionLabel("浏览器"))
         val browser = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1839,10 +1859,16 @@ class HomeActivity : Activity() {
 
     private fun openFeedback() {
         Log.add("Open feedback form")
+        // 预览通道用内嵌 WebView 页；正式版不编译该 Activity，统一交给系统浏览器打开固定表单。
+        if (BuildConfig.PREVIEW) {
+            val inApp = Intent().setClassName(packageName, "com.appreplacer.app.FeedbackActivity")
+            if (runCatching { startActivity(inApp); true }.getOrDefault(false)) return
+        }
+        val url = Uri.parse(FEEDBACK_FORM_URL)
         runCatching {
-            startActivity(Intent(this, FeedbackActivity::class.java))
+            startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
-            Toast.makeText(this, "没能打开反馈页，请稍后重试", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "没有可用的浏览器，没能打开反馈页", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2734,11 +2760,13 @@ class HomeActivity : Activity() {
                 "域名和缺 scheme 的链接会自动补 https://；原来的 http:// 保留；" +
                     "http:/、https:/、//host 这类残缺写法会自动修正。"
             )
-            tutorial(
-                "命令",
-                "am start、input、pm、settings 等 shell 命令；需要 Root，当前用 su -c 执行。" +
-                    "也可以写 shell: 前缀。"
-            )
+            if (BuildConfig.PREVIEW) {
+                tutorial(
+                    "命令",
+                    "am start、input、pm、settings 等 shell 命令；需要 Root，当前用 su -c 执行。" +
+                        "也可以写 shell: 前缀。"
+                )
+            }
 
             val use = AccentButton(this).apply {
                 skin = this@HomeActivity.skin
@@ -2869,6 +2897,10 @@ class HomeActivity : Activity() {
                 Toast.makeText(this@HomeActivity, "这个快捷方式已经被删掉了，请重新选择", Toast.LENGTH_LONG).show()
                 return false
             }
+            if (!BuildConfig.PREVIEW && (tk == "cmd" || tk == "broadcast" || tk == "wxmp")) {
+                Toast.makeText(this@HomeActivity, "该目标类型仅在预览版提供", Toast.LENGTH_LONG).show()
+                return false
+            }
             if ((tk == "wxmp" || tk == "alimp") && !Actions.canResolve(this@HomeActivity, tk, tvv)) {
                 Toast.makeText(this@HomeActivity, "旧的小程序目标已不再支持，请改选快捷方式", Toast.LENGTH_LONG).show()
                 return false
@@ -2983,17 +3015,19 @@ class HomeActivity : Activity() {
             })
         }
 
-        addOption(
-            "抓取控件",
-            "进入目标应用，点屏幕边缘的「抓」球，选中一个控件生成节点标记。"
-        ) {
-            beginCapture(activity = false)
-        }
-        addOption(
-            "抓取活动页",
-            "进入目标应用，记录当前页面；识别页按应用展示活动页。"
-        ) {
-            beginCapture(activity = true)
+        if (BuildConfig.PREVIEW) {
+            addOption(
+                "抓取控件",
+                "进入目标应用，点屏幕边缘的「抓」球，选中一个控件生成节点标记。"
+            ) {
+                beginCapture(activity = false)
+            }
+            addOption(
+                "抓取活动页",
+                "进入目标应用，记录当前页面；识别页按应用展示活动页。"
+            ) {
+                beginCapture(activity = true)
+            }
         }
         addOption(
             "读取已有快捷方式",
@@ -5151,19 +5185,34 @@ class HomeActivity : Activity() {
         }
 
         Log.add("Manual trigger: ${r.sourceValue} -> ${r.targetValue}")
-        val outcome = Actions.launchOutcome(this, r.targetKind, r.targetValue)
-        Log.add("Manual launch ${outcome.name}: ${r.targetValue}")
-        val message = when {
-            outcome == Actions.LaunchOutcome.OK -> "已触发一次"
-            // 库里没有这条快捷方式：引导去临时桌面读一次，而不是报「打不开」。
-            outcome == Actions.LaunchOutcome.NOT_FOUND && r.targetKind == "shortcut" ->
-                "这条快捷方式还没读到，先去诊断页的临时桌面读一次"
-            outcome == Actions.LaunchOutcome.NOT_FOUND -> "目标应用没装或已失效"
-            outcome == Actions.LaunchOutcome.SKIPPED -> "这条快捷方式已禁用，先到识别页启用"
-            r.targetKind == "cmd" -> "Shell 失败：需要 Root 或命令有误，详情见日志"
-            else -> "触发失败，目标打不开"
+        fun notifyOutcome(outcome: Actions.LaunchOutcome) {
+            Log.add("Manual launch ${outcome.name}: ${r.targetValue}")
+            val previewOnly = !BuildConfig.PREVIEW &&
+                (r.targetKind == "cmd" || r.targetKind == "broadcast" || r.targetKind == "wxmp")
+            val message = when {
+                outcome == Actions.LaunchOutcome.OK -> "已触发一次"
+                previewOnly && outcome == Actions.LaunchOutcome.SKIPPED -> "该目标类型仅在预览版提供"
+                // 库里没有这条快捷方式：引导去临时桌面读一次，而不是报「打不开」。
+                outcome == Actions.LaunchOutcome.NOT_FOUND && r.targetKind == "shortcut" ->
+                    "这条快捷方式还没读到，先去诊断页的临时桌面读一次"
+                outcome == Actions.LaunchOutcome.NOT_FOUND -> "目标应用没装或已失效"
+                outcome == Actions.LaunchOutcome.SKIPPED -> "这条快捷方式已禁用，先到识别页启用"
+                r.targetKind == "cmd" -> "Shell 失败：需要 Root 或命令有误，详情见日志"
+                else -> "触发失败，目标打不开"
+            }
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        if (r.targetKind == "cmd" || r.targetKind == "broadcast") {
+            // 命令目标可能等待 su 最长 1.5s：不要占主线程。
+            Thread({
+                val outcome = Actions.launchOutcome(applicationContext, r.targetKind, r.targetValue)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) notifyOutcome(outcome)
+                }
+            }, "manual-cmd").start()
+        } else {
+            notifyOutcome(Actions.launchOutcome(this, r.targetKind, r.targetValue))
+        }
     }
 
     private fun toggleRuleEnabled(r: Rule) {
@@ -5932,28 +5981,67 @@ class HomeActivity : Activity() {
         }.start()
     }
 
+    /**
+     * 预览专属配置桥：正式版不编译 ConfigTransfer / ConfigTransferFacade，
+     * 这里只通过类名反射调用，未命中时安全失败。
+     */
+    private object PreviewConfigBridge {
+        private const val FACADE = "com.appreplacer.app.ConfigTransferFacade"
+        const val MIME = "application/json"
+
+        fun exportText(ctx: Context): String? = runCatching {
+            val cls = Class.forName(FACADE)
+            cls.getMethod("exportText", Context::class.java).invoke(null, ctx) as? String
+        }.getOrNull()
+
+        fun defaultFileName(): String = runCatching {
+            val cls = Class.forName(FACADE)
+            cls.getMethod("defaultFileName").invoke(null) as? String
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "appreplacer-config.json"
+
+        fun importText(ctx: Context, text: String): String? {
+            val cls = Class.forName(FACADE)
+            return cls.getMethod("importText", Context::class.java, String::class.java)
+                .invoke(null, ctx, text) as? String
+        }
+    }
+
     /** 导出当前规则、标记、快捷方式、活动页与偏好在 SAF 文档选择器里另存为 JSON。 */
     private fun exportConfig() {
-        runCatching {
-            pendingExportText = ConfigTransfer.serialize(ConfigTransfer.snapshot(this))
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = ConfigTransfer.MIME
-                putExtra(Intent.EXTRA_TITLE, ConfigTransfer.defaultFileName())
+        if (!BuildConfig.PREVIEW) return
+        val app = applicationContext
+        Thread {
+            val text = PreviewConfigBridge.exportText(app)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (text == null) {
+                    pendingExportText = null
+                    Toast.makeText(this, "读取配置失败，请重试", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                pendingExportText = text
+                runCatching {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = PreviewConfigBridge.MIME
+                        putExtra(Intent.EXTRA_TITLE, PreviewConfigBridge.defaultFileName())
+                    }
+                    startActivityForResult(intent, EXPORT_CONFIG_REQUEST)
+                }.onFailure {
+                    pendingExportText = null
+                    Toast.makeText(this, "打不开文档选择器", Toast.LENGTH_SHORT).show()
+                }
             }
-            startActivityForResult(intent, EXPORT_CONFIG_REQUEST)
-        }.onFailure {
-            pendingExportText = null
-            Toast.makeText(this, "打不开文档选择器", Toast.LENGTH_SHORT).show()
-        }
+        }.start()
     }
 
     /** 从 SAF 选择一个配置 JSON；先完整解析校验，通过后才覆盖存储。 */
     private fun importConfig() {
+        if (!BuildConfig.PREVIEW) return
         runCatching {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = ConfigTransfer.MIME
+                type = PreviewConfigBridge.MIME
             }
             startActivityForResult(intent, IMPORT_CONFIG_REQUEST)
         }.onFailure {
@@ -5965,40 +6053,83 @@ class HomeActivity : Activity() {
         val text = pendingExportText
         pendingExportText = null
         if (text == null) return
-        val ok = runCatching {
-            contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
+        val app = applicationContext
+        Thread {
+            val ok = runCatching {
+                app.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                } ?: error("no output stream")
+            }.isSuccess
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                Toast.makeText(
+                    this,
+                    if (ok) "配置已导出" else "导出失败，请重试",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
-        }.isSuccess
-        Toast.makeText(
-            this,
-            if (ok) "配置已导出" else "导出失败，请重试",
-            Toast.LENGTH_SHORT
-        ).show()
+        }.start()
     }
 
+    /** 读取上限内的配置文本；超过上限返回 null，避免把超大文件整块读进内存。 */
+    private fun readConfigText(uri: Uri): String? = runCatching {
+        val input = contentResolver.openInputStream(uri) ?: return null
+        input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > CONFIG_FILE_MAX_BYTES) return null
+                out.write(buf, 0, n)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }.getOrNull()
+
     private fun handleImportConfig(uri: Uri) {
-        val text = runCatching {
-            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        }.getOrNull()
-        if (text == null) {
-            Toast.makeText(this, "读取配置文件失败", Toast.LENGTH_LONG).show()
-            return
-        }
-        ConfigTransfer.parse(text).onSuccess { snapshot ->
-            runCatching { ConfigTransfer.apply(this, snapshot) }
-                .onFailure {
-                    Log.add("Config import apply failed: ${it.message}")
-                    Toast.makeText(this, "写入配置失败，未改动现有数据", Toast.LENGTH_LONG).show()
-                    return@onSuccess
+        val app = applicationContext
+        val resolver = contentResolver
+        Thread {
+            val text = runCatching {
+                resolver.openInputStream(uri)?.use { stream ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > CONFIG_FILE_MAX_BYTES) return@use null
+                        out.write(buf, 0, n)
+                    }
+                    out.toString(Charsets.UTF_8.name())
                 }
-            refreshState("import config", force = true)
-            Log.add("Config imported: ${snapshot.rules.size} rules, ${snapshot.marks.size} marks, ${snapshot.shortcuts.size} shortcuts")
-            Toast.makeText(this, "配置已导入", Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            Log.add("Config import rejected: ${it.message}")
-            Toast.makeText(this, it.message, Toast.LENGTH_LONG).show()
-        }
+            }.getOrNull()
+            if (text == null) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Toast.makeText(this, "读取配置文件失败或文件超过 2 MB", Toast.LENGTH_LONG).show()
+                }
+                return@Thread
+            }
+            val error = runCatching { PreviewConfigBridge.importText(app, text) }
+                .getOrElse { "读取配置失败，请重试" }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (error != null) {
+                    Log.add("Config import rejected: $error")
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                Log.add("Config imported")
+                Toast.makeText(this, "配置已导入", Toast.LENGTH_SHORT).show()
+                // 主题、隐藏最近任务、规则/标记/快捷方式都可能变化：整页重建读取新配置。
+                recreate()
+            }
+        }.start()
     }
 
     /** Cookie、WPS 登录态和 WebView 本地存储一起清掉。 */
@@ -6341,14 +6472,20 @@ class HomeActivity : Activity() {
         when (requestCode) {
             SHORTCUT_ROLE_REQUEST -> {
                 Log.add("Shortcut role result: $resultCode held=${ShortcutAccess.hasHostPermission(this)}")
-                consumeRoleCallback()
+                if (!ShortcutAccess.hasHostPermission(this)) {
+                    pendingRoleCallback = null
+                } else {
+                    consumeRoleCallback()
+                }
                 refreshState("shortcut role result", force = true)
             }
             EXPORT_CONFIG_REQUEST -> {
+                if (!BuildConfig.PREVIEW) return
                 if (resultCode == RESULT_OK) data?.data?.let(::handleExportConfig)
                 else pendingExportText = null
             }
             IMPORT_CONFIG_REQUEST -> {
+                if (!BuildConfig.PREVIEW) return
                 if (resultCode == RESULT_OK) data?.data?.let(::handleImportConfig)
             }
         }
@@ -6413,6 +6550,11 @@ class HomeActivity : Activity() {
 
     override fun onDestroy() {
         RootCheck.removeObserver(rootCheckListener)
+        runCatching { window.decorView.removeCallbacks(null) }
+        runCatching { overlay.removeCallbacks(null) }
+        collapseRunnable?.let { runCatching { overlay.removeCallbacks(it) } }
+        collapseRunnable = null
+        pendingRoleCallback = null
         runCatching {
             Shizuku.removeBinderReceivedListener(shizukuBinderListener)
             Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)

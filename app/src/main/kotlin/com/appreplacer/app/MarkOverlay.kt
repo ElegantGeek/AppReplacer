@@ -577,10 +577,21 @@ class MarkOverlay private constructor(private val service: AccessibilityService)
                 }
             }
             for (i in 0 until node.childCount) {
-                walk(node.getChild(i), depth + 1, childInside)
+                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                try {
+                    walk(child, depth + 1, childInside)
+                } finally {
+                    @Suppress("DEPRECATION")
+                    runCatching { child.recycle() }
+                }
             }
         }
-        walk(root, 0, false)
+        try {
+            walk(root, 0, false)
+        } finally {
+            @Suppress("DEPRECATION")
+            runCatching { root.recycle() }
+        }
 
         val fixedList = fixed.toList().take(20)
         // 同一段文字固定区和滚动区都出现时，固定区优先，避免上下重复。

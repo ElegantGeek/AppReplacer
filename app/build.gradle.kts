@@ -17,13 +17,20 @@ android {
         applicationId = "com.appreplacer.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 170
-        versionName = "3.0.0"
+        versionCode = 171
+        versionName = "3.0.1"
+    }
+
+    val releaseStoreFile = rootProject.file("keys/release.jks")
+    if (!releaseStoreFile.exists() || signingProps.getProperty("storePassword").isNullOrBlank() ||
+        signingProps.getProperty("keyPassword").isNullOrBlank()
+    ) {
+        throw GradleException("缺少签名材料：请先放置 keys/release.jks，并在根目录 keystore.properties 填写 storePassword / keyPassword")
     }
 
     signingConfigs {
         create("release") {
-            storeFile = rootProject.file("keys/release.jks")
+            storeFile = releaseStoreFile
             storePassword = signingProps.getProperty("storePassword")
             keyAlias = "appreplacer"
             keyPassword = signingProps.getProperty("keyPassword")
@@ -36,6 +43,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            buildConfigField("boolean", "PREVIEW", "false")
             resValue("string", "app_name", "替换应用")
         }
         create("preview") {
@@ -47,15 +55,20 @@ android {
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
+            buildConfigField("boolean", "PREVIEW", "true")
             resValue("string", "app_name", "替换应用 Preview")
         }
     }
 
     sourceSets {
-        // 仅预览通道需要的 MCP 调试源码与其单测，不进 release 变体。
+        // 仅预览通道需要的源码（MCP、配置导出导入、内嵌反馈页）与其单测，
+        // 从 main 中隔离，不进 release 编译。
         getByName("preview") {
             kotlin.srcDir("src/preview/kotlin")
             jniLibs.srcDir("src/preview/jniLibs")
+        }
+        getByName("release") {
+            // release 不包含 src/preview/kotlin；main 里通过 BuildConfig.PREVIEW=false 门控。
         }
         getByName("testPreview") {
             kotlin.srcDir("src/previewTest/kotlin")

@@ -14,7 +14,7 @@ import java.util.Locale
  * ```
  * {
  *   "format": 1,
- *   "version": "3.0.0",
+ *   "version": "3.0.1",
  *   "exportedAt": 1734...,
  *   "rules": [Rule...],
  *   "marks": [Mark...],
@@ -30,7 +30,7 @@ import java.util.Locale
 object ConfigTransfer {
 
     const val FORMAT = 1
-    const val CURRENT_VERSION = "3.0.0"
+    const val CURRENT_VERSION = "3.0.1"
     const val MIME = "application/json"
     private const val THEME_LIGHT = "light"
     private const val THEME_NIGHT = "night"
@@ -151,13 +151,35 @@ object ConfigTransfer {
         return if (v is JSONArray) v else null
     }
 
+    private val ruleSourceKinds = setOf("app", "activity", "wxmp", "url")
+    private val ruleTargetKinds = setOf("url", "wxmp", "alimp", "shortcut", "activity", "broadcast", "intent", "cmd", "app")
+    private val markKinds = setOf(Mark.KIND_TEXT, Mark.KIND_NODE, Mark.KIND_BOTH)
+    private val shortcutSources = setOf("读取", "接收")
+
+    /** 字段存在时必须是给定类型；缺省字段交由旧数据默认值兼容。 */
+    private fun optionalType(o: JSONObject, key: String, check: (Any) -> Boolean): Boolean =
+        !o.has(key) || check(o.get(key))
+
     private fun readRuleList(root: JSONObject): List<Rule>? {
         val arr = array(root, "rules") ?: return null
+        val seen = HashSet<String>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: return null
+                if (!optionalType(o, "enabled") { it is Boolean }) return null
+                if (!optionalType(o, "markIds") { it is JSONArray }) return null
+                if (!optionalType(o, "sourceKind") { it is String }) return null
+                if (!optionalType(o, "targetKind") { it is String }) return null
                 val rule = Rule.from(o)
                 if (rule.sourceValue.isBlank() || rule.targetValue.isBlank()) return null
+                if (rule.sourceKind !in ruleSourceKinds || rule.targetKind !in ruleTargetKinds) return null
+                val markIds = o.optJSONArray("markIds")
+                if (markIds != null) {
+                    for (j in 0 until markIds.length()) {
+                        if (markIds.opt(j) !is String) return null
+                    }
+                }
+                if (rule.id.isNotBlank() && !seen.add(rule.id)) return null
                 add(rule)
             }
         }
@@ -165,11 +187,19 @@ object ConfigTransfer {
 
     private fun readMarkList(root: JSONObject): List<Mark>? {
         val arr = array(root, "marks") ?: return null
+        val seen = HashSet<String>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: return null
+                if (!optionalType(o, "enabled") { it is Boolean }) return null
+                if (!optionalType(o, "markKind") { it is String }) return null
+                if (!optionalType(o, "selector") { it is JSONObject }) return null
+                val rawKind = o.optString("markKind", Mark.KIND_TEXT).trim().lowercase()
+                if (o.has("markKind") && rawKind !in markKinds) return null
                 val mark = Mark.from(o)
                 if (mark.pkg.isBlank()) return null
+                if (mark.markKind == Mark.KIND_NODE && mark.selector == null) return null
+                if (mark.id.isNotBlank() && !seen.add(mark.id)) return null
                 add(mark)
             }
         }
@@ -177,11 +207,18 @@ object ConfigTransfer {
 
     private fun readShortcutList(root: JSONObject): List<SavedShortcut>? {
         val arr = array(root, "shortcuts") ?: return null
+        val seen = HashSet<String>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: return null
+                if (!optionalType(o, "enabled") { it is Boolean }) return null
+                if (!optionalType(o, "stale") { it is Boolean }) return null
+                if (!optionalType(o, "userSerial") { it is Number }) return null
+                if (!optionalType(o, "source") { it is String }) return null
                 val shortcut = SavedShortcut.from(o)
                 if (shortcut.packageName.isBlank() || shortcut.shortcutId.isBlank()) return null
+                if (shortcut.source !in shortcutSources) return null
+                if (!seen.add(shortcut.key)) return null
                 add(shortcut)
             }
         }
@@ -189,10 +226,16 @@ object ConfigTransfer {
 
     private fun readPageList(root: JSONObject): List<ActivityPage>? {
         val arr = array(root, "activityPages") ?: return null
+        val seen = HashSet<String>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: return null
-                add(ActivityPage.from(o) ?: return null)
+                if (!optionalType(o, "count") { it is Number }) return null
+                if (!optionalType(o, "firstAt") { it is Number }) return null
+                if (!optionalType(o, "lastAt") { it is Number }) return null
+                val page = ActivityPage.from(o) ?: return null
+                if (!seen.add(page.value)) return null
+                add(page)
             }
         }
     }
@@ -228,30 +271,45 @@ object ConfigTransfer {
         val oldHideRecents = storePrefs.getBoolean("hide_recents", false)
         val oldShortcuts = shortcutPrefs.getString("shortcuts_json", "[]")
         val oldPages = storePrefs.getString(ActivityPageStore.KEY, "[]")
+        val oldPagesHadKey = storePrefs.contains(ActivityPageStore.KEY)
 
+        val rebound = rebindShortcuts(snapshot.shortcuts, PackageInstallChecker.pm(ctx))
         try {
             Store.saveRules(ctx, snapshot.rules)
             Store.saveMarks(ctx, snapshot.marks)
             Store.setThemeMode(ctx, snapshot.theme)
             Store.setHideRecents(ctx, snapshot.hideRecents)
             ActivityPageStore(ctx).replaceAll(snapshot.activityPages)
-
-            val rebound = rebindShortcuts(snapshot.shortcuts, PackageInstallChecker.pm(ctx))
-            if (ShortcutAccess.hasHostPermission(ctx)) {
-                runCatching { ShortcutAccess.pin(ctx, rebound.filterNot { it.stale }) }
-            }
             ShortcutStore(ctx).save(rebound)
         } catch (t: Throwable) {
-            // 回滚到导入前的旧数据，避免半成品覆盖用户配置。
+            // 回滚到导入前的旧数据，避免半成品覆盖用户配置。回滚用 commit 同步落盘，
+            // 避免异步 apply 在抛错后尚未写入就被进程死亡打断。
             storePrefs.edit().apply {
                 putString("rules_json", oldRules)
                 putString("marks_json", oldMarks)
                 putString("theme_mode", oldTheme)
                 putBoolean("hide_recents", oldHideRecents)
-                putString(ActivityPageStore.KEY, oldPages)
-            }.apply()
-            shortcutPrefs.edit().putString("shortcuts_json", oldShortcuts).apply()
+                if (oldPagesHadKey) putString(ActivityPageStore.KEY, oldPages)
+                else remove(ActivityPageStore.KEY)
+            }.commit()
+            shortcutPrefs.edit().putString("shortcuts_json", oldShortcuts).commit()
             throw t
+        }
+
+        // 桌面快捷方式固定放在所有本地写入成功之后：即使固定失败或进程中断，
+        // 也不会出现“本地配置已回滚但桌面残留新图标”的不一致。
+        if (ShortcutAccess.hasHostPermission(ctx)) {
+            val toPin = rebound.filterNot { it.stale }
+            val confirmed = runCatching { ShortcutAccess.pin(ctx, toPin) }.getOrNull()
+            if (confirmed != null) {
+                val confirmedKeys = confirmed.map { it.key }.toSet()
+                val finalized = rebound.map { entry ->
+                    if (!entry.stale && entry.key !in confirmedKeys) entry.copy(stale = true) else entry
+                }
+                if (finalized != rebound) {
+                    runCatching { ShortcutStore(ctx).save(finalized) }
+                }
+            }
         }
     }
 

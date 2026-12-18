@@ -1,0 +1,27 @@
+# release 包静态裁剪核查 Fri Dec 18 06:50:25 PM +08 2026
+
+## lib 架构
+/tmp/apk-inspect/lib:
+arm64-v8a
+armeabi-v7a
+
+/tmp/apk-inspect/lib/arm64-v8a:
+libeglc_ffi.so
+
+/tmp/apk-inspect/lib/armeabi-v7a:
+libeglc_ffi.so
+
+## dex 文件
+-rw-r--r-- 1 user user 671784 Jan  1  1981 /tmp/apk-inspect/classes.dex
+
+## MCP / 8765 检索（dex+so）
+命中 0
+
+## manifest debuggable / 组件
+          E: provider (line=36)
+            A: http://schemas.android.com/apk/res/android:authorities(0x01010018)="com.tencent.mm.sdk.comm.provider" (Raw: "com.tencent.mm.sdk.comm.provider")
+        A: http://schemas.android.com/apk/res/android:extractNativeLibs(0x010104ea)=false
+          E: provider (line=110)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="rikka.shizuku.ShizukuProvider" (Raw: "rikka.shizuku.ShizukuProvider")
+          E: provider (line=119)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.appreplacer.app.UpdateFileProvider" (Raw: "com.appreplacer.app.UpdateFileProvider")

@@ -123,7 +123,12 @@ object Update {
         val apkName: String,
         val apkSize: Long,
         val apkEtag: String,
-        val s3KeyFlag: String
+        val s3KeyFlag: String,
+        val sumsFileId: Long = 0L,
+        val sumsName: String = "",
+        val sumsSize: Long = 0L,
+        val sumsEtag: String = "",
+        val sumsS3KeyFlag: String = ""
     )
 
     data class CheckResult(
@@ -269,38 +274,54 @@ object Update {
 
                 val directUrl = resolveDownloadUrl(release)
                 Log.add("Update download URL resolved: ${release.versionName}")
-                val conn = (URL(directUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    instanceFollowRedirects = true
+                val conn = openValidatedConnection(directUrl, "GET", 15000, 30000) {
                     setRequestProperty("Accept", "application/octet-stream")
                     setRequestProperty("User-Agent", "AppReplacer/${currentVersion(ctx)}")
                 }
-                val code = conn.responseCode
-                if (code !in 200..299) throw IOException("下载服务 HTTP $code")
-                val total = conn.contentLengthLong
-                val input = conn.inputStream
-                input.use { source ->
-                    file.outputStream().use { target ->
-                        val buffer = ByteArray(16 * 1024)
-                        var copied = 0L
-                        var lastPercent = -1
-                        while (true) {
-                            val n = source.read(buffer)
-                            if (n < 0) break
-                            target.write(buffer, 0, n)
-                            copied += n
-                            if (total > 0) {
-                                val percent = (copied * 100 / total).toInt().coerceIn(0, 100)
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    main.post { onProgress(percent) }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) throw IOException("下载服务 HTTP $code")
+                    val total = conn.contentLengthLong
+                    var copiedTotal = 0L
+                    val input = conn.inputStream
+                    input.use { source ->
+                        file.outputStream().use { target ->
+                            val buffer = ByteArray(16 * 1024)
+                            var lastPercent = -1
+                            while (true) {
+                                val n = source.read(buffer)
+                                if (n < 0) break
+                                target.write(buffer, 0, n)
+                                copiedTotal += n
+                                if (total > 0) {
+                                    val percent = (copiedTotal * 100 / total).toInt().coerceIn(0, 100)
+                                    if (percent != lastPercent) {
+                                        lastPercent = percent
+                                        main.post { onProgress(percent) }
+                                    }
                                 }
                             }
                         }
                     }
+                    if (total > 0 && copiedTotal != total) {
+                        throw IOException("安装包下载不完整：$copiedTotal/$total")
+                    }
+                    if (release.apkSize > 0 && file.length() != release.apkSize) {
+                        throw IOException("安装包字节数不符：${file.length()}/${release.apkSize}")
+                    }
+                } finally {
+                    conn.disconnect()
                 }
-                conn.disconnect()
+
+                // 用同一版本目录里的 SHA256SUMS-<version>.txt 校验整包哈希；
+                // 缺少校验单或哈希不匹配都拒绝安装。
+                val expectedSha = fetchExpectedSha256(ctx, release)
+                val actualSha = sha256Hex(file)
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    file.delete()
+                    main.post { onDone(null, "安装包哈希不一致，已拒绝安装") }
+                    return@Thread
+                }
 
                 val verifyError = verifyApk(ctx, file, release)
                 if (verifyError != null) {
@@ -311,6 +332,8 @@ object Update {
                 }
             } catch (e: Exception) {
                 Log.add("Update download failed: ${e.javaClass.simpleName}")
+                // 删除中断留下的残包，避免下次复用前留下半截文件。
+                runCatching { File(downloadDir(ctx), downloadFileName(release)).delete() }
                 main.post { onDone(null, "下载失败，请稍后重试") }
             }
         }.start()
@@ -401,23 +424,53 @@ object Update {
             }
         }
 
+    internal data class ParsedVersion(val core: List<Int>, val pre: List<String>)
+
+    /** 解析 x.y.z 与可选 -preview.N / -rcN 预发布后缀；解析失败返回 null。 */
+    internal fun parseVersion(version: String): ParsedVersion? {
+        val text = version.trim().removePrefix("v")
+        if (text.isEmpty()) return null
+        val main = text.substringBefore('-')
+        val prePart = text.substringAfter('-', "")
+        val core = main.split('.').map { it.toIntOrNull() ?: return null }
+        if (core.isEmpty()) return null
+        val pre = if (prePart.isBlank()) emptyList()
+        else prePart.split('.').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        return ParsedVersion(core, pre)
+    }
+
     fun compareVersion(a: String, b: String): Int {
-        val left = versionParts(a)
-        val right = versionParts(b)
-        if (left.isEmpty() || right.isEmpty()) {
-            return a.compareTo(b, ignoreCase = true)
-        }
-        val count = maxOf(left.size, right.size)
+        val left = parseVersion(a) ?: return 0
+        val right = parseVersion(b) ?: return 0
+        val count = maxOf(left.core.size, right.core.size, 3)
         for (i in 0 until count) {
-            val x = left.getOrElse(i) { 0 }
-            val y = right.getOrElse(i) { 0 }
+            val x = left.core.getOrElse(i) { 0 }
+            val y = right.core.getOrElse(i) { 0 }
             if (x != y) return x.compareTo(y)
+        }
+        // 正式版（无预发布段）高于同核心版本的预发布版。
+        if (left.pre.isEmpty() && right.pre.isEmpty()) return 0
+        if (left.pre.isEmpty()) return 1
+        if (right.pre.isEmpty()) return -1
+        val n = maxOf(left.pre.size, right.pre.size)
+        for (i in 0 until n) {
+            val x = left.pre.getOrNull(i) ?: return -1
+            val y = right.pre.getOrNull(i) ?: return 1
+            val xn = x.toIntOrNull()
+            val yn = y.toIntOrNull()
+            val cmp = when {
+                xn != null && yn != null -> xn.compareTo(yn)
+                xn != null -> -1
+                yn != null -> 1
+                else -> x.compareTo(y)
+            }
+            if (cmp != 0) return cmp
         }
         return 0
     }
 
     private fun versionParts(version: String): IntArray =
-        version.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }.toIntArray()
+        parseVersion(version)?.core?.toIntArray() ?: IntArray(0)
 
     private fun safeName(version: String): String =
         version.replace(Regex("[^0-9A-Za-z._-]"), "_").ifBlank { "latest" }
@@ -448,9 +501,12 @@ object Update {
 
         val folder = versionEntries.first { it.name == latestName }
         val files = listFolder(folder.fileId)
-        val apk = files.firstOrNull { !it.isFolder && it.name == "elegantgeek-appreplacer-$latestName.apk" }
-            ?: files.firstOrNull { !it.isFolder && it.name.endsWith(".apk") }
+        val apk = pickApk(files.map { it.name to it.isFolder }, latestName)
+            ?.let { name -> files.first { it.name == name } }
             ?: throw IOException("没有找到更新安装包")
+        val sums = files.firstOrNull {
+            !it.isFolder && it.name == "SHA256SUMS-$latestName.txt"
+        }
         return RemoteRelease(
             versionName = latestName,
             folderId = folder.fileId,
@@ -458,8 +514,29 @@ object Update {
             apkName = apk.name,
             apkSize = apk.size,
             apkEtag = apk.etag,
-            s3KeyFlag = apk.s3KeyFlag
+            s3KeyFlag = apk.s3KeyFlag,
+            sumsFileId = sums?.fileId ?: 0L,
+            sumsName = sums?.name.orEmpty(),
+            sumsSize = sums?.size ?: 0L,
+            sumsEtag = sums?.etag.orEmpty(),
+            sumsS3KeyFlag = sums?.s3KeyFlag.orEmpty()
         )
+    }
+
+    /**
+     * 在版本目录里选安装包：优先 `-android.apk`，兼容旧的无后缀命名；
+     * 兜底也必须是本应用前缀且排除 debug / 源码包，避免误选目录里其他 APK。
+     */
+    internal fun pickApk(names: List<Pair<String, Boolean>>, version: String): String? {
+        val files = names.filter { !it.second }.map { it.first }
+        val exact = files.firstOrNull { it == "elegantgeek-appreplacer-$version-android.apk" }
+            ?: files.firstOrNull { it == "elegantgeek-appreplacer-$version.apk" }
+        if (exact != null) return exact
+        return files.firstOrNull {
+            it.startsWith("elegantgeek-appreplacer-") && it.endsWith(".apk") &&
+                !it.contains("debug", ignoreCase = true) &&
+                !it.contains("-src-", ignoreCase = true)
+        }
     }
 
     private fun findFolder(parentId: Long, name: String): Entry? =
@@ -501,13 +578,16 @@ object Update {
             "&operateType=1&OrderId=&superAdmin=false&SharePwd=$pwd"
     }
 
-    private fun resolveDownloadUrl(release: RemoteRelease): String {
+    private fun resolveDownloadUrl(release: RemoteRelease): String =
+        resolveDownloadUrlBy(release.apkFileId, release.apkSize, release.apkEtag, release.s3KeyFlag)
+
+    private fun resolveDownloadUrlBy(fileId: Long, size: Long, etag: String, s3KeyFlag: String): String {
         val body = JSONObject().apply {
             put("ShareKey", SHARE_KEY)
-            put("FileID", release.apkFileId)
-            put("S3keyFlag", release.s3KeyFlag)
-            put("Size", release.apkSize)
-            put("Etag", release.apkEtag)
+            put("FileID", fileId)
+            put("S3keyFlag", s3KeyFlag)
+            put("Size", size)
+            put("Etag", etag)
             put("OrderId", JSONObject.NULL)
         }
         val json = requestJson("$API_ROOT/v2/share/download/info", body.toString())
@@ -518,14 +598,124 @@ object Update {
         val prefix = first.optString("prefix")
         val path = data.optString("downloadPath")
         if (prefix.isBlank() || path.isBlank()) throw IOException("下载直链为空")
-        return prefix + path
+        val url = prefix + path
+        requireAllowedUpdateUrl(url)
+        return url
+    }
+
+    /** 更新下载只允许 https 且主机属于 123pan.cn，防止被调度到任意域。 */
+    internal fun isAllowedUpdateUrl(url: String): Boolean = runCatching {
+        val u = URL(url)
+        val host = u.host.lowercase()
+        u.protocol.equals("https", ignoreCase = true) &&
+            (host == "123pan.cn" || host.endsWith(".123pan.cn"))
+    }.getOrDefault(false)
+
+    private fun requireAllowedUpdateUrl(url: String) {
+        if (!isAllowedUpdateUrl(url)) throw IOException("下载地址不在允许的更新域名内")
+    }
+
+    /**
+     * 手动跟随最多 3 次重定向，每一跳都校验 https + 123pan.cn 白名单。
+     * 返回的连接已拿到最终响应（可能非 2xx，由调用方判断）。
+     */
+    private fun openValidatedConnection(
+        url: String,
+        method: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        configure: HttpURLConnection.() -> Unit
+    ): HttpURLConnection {
+        var current = url
+        repeat(4) { attempt ->
+            requireAllowedUpdateUrl(current)
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                configure()
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) throw IOException("下载重定向缺少地址")
+                current = URL(URL(current), location).toString()
+                if (attempt == 3) throw IOException("下载重定向次数过多")
+            } else {
+                return conn
+            }
+        }
+        throw IOException("下载重定向次数过多")
+    }
+
+    /** 从同目录 SHA256SUMS-<version>.txt 读取当前 APK 的 SHA-256；缺失/格式错直接拒绝。 */
+    private fun fetchExpectedSha256(ctx: Context, release: RemoteRelease): String {
+        if (release.sumsFileId <= 0L || release.sumsName.isBlank()) {
+            throw IOException("更新目录缺少 SHA256SUMS 校验单")
+        }
+        val url = resolveDownloadUrlBy(release.sumsFileId, release.sumsSize, release.sumsEtag, release.sumsS3KeyFlag)
+        val conn = openValidatedConnection(url, "GET", 12000, 18000) {
+            setRequestProperty("Accept", "text/plain")
+            setRequestProperty("User-Agent", "AppReplacer/${currentVersion(ctx)}")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("校验单下载 HTTP $code")
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
+                val sb = StringBuilder()
+                val buf = CharArray(4096)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    sb.append(buf, 0, n)
+                    if (sb.length > 64 * 1024) throw IOException("校验单过大")
+                }
+                sb.toString()
+            }
+            return parseSha256Sums(text, release.apkName)
+                ?: throw IOException("校验单缺少 ${release.apkName} 的哈希")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 解析 `SHA-256␠␠文件名` 两列校验单；未找到返回 null。 */
+    internal fun parseSha256Sums(text: String, apkName: String): String? {
+        val target = apkName.trim()
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val parts = line.split(Regex("\\s+"))
+            if (parts.size >= 2 && parts.last() == target) {
+                val hash = parts.first()
+                if (hash.length == 64 && hash.all { it in "0123456789abcdefABCDEF" }) return hash.lowercase()
+            }
+        }
+        return null
+    }
+
+    internal fun sha256Hex(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(32 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun requestJson(url: String, postBody: String?): JSONObject {
+        if (!isAllowedUpdateUrl(url)) throw IOException("更新服务地址不在允许域名内")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 18000
             requestMethod = if (postBody == null) "GET" else "POST"
+            instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("User-Agent", "AppReplacer")

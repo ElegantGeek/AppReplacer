@@ -87,6 +87,11 @@ class SwapService : AccessibilityService() {
     @Volatile private var pendingLaunchKey: String? = null
     private var lastWatchAttemptKey: String? = null
     private var lastWatchAttemptAt = 0L
+    // 整组启动全部失败后的指数退避：500ms → 1s → 2s → 4s → 8s，避免 20ms 节拍下每 500ms 重走启动链。
+    private var failBackoffKey: String? = null
+    private var failBackoffCount = 0
+    private var failBackoffUntil = 0L
+    private val launchGateLock = Any()
 
     // 桌面来源在目标真正出现过之后要重新武装；这里缓存所有 HOME 应用包名。
     private var homePkgSet: Set<String>? = null
@@ -110,7 +115,7 @@ class SwapService : AccessibilityService() {
     private var lastContentAt = 0L
     @Volatile private var lastForegroundPkg: String? = null
     // A11y state / windows 的纯签名去重：同签名不再输出，签名变化才记一条。
-    private val seenA11yKeys = HashSet<String>()
+    private val seenA11yKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var lastEngineLogKey: String? = null
     private var lastEngineLogAt = 0L
 
@@ -136,16 +141,16 @@ class SwapService : AccessibilityService() {
     // focused 窗口身份：lastFocusObservedKey 记录采样看到的最新 key（防止静止时重复写）；
     // focusLogAtByKey 记录每个 key 上次写出的时间，用来做 5 秒回切去重。
     private var lastFocusObservedKey: String? = null
-    private val focusLogAtByKey = HashMap<String, Long>()
+    private val focusLogAtByKey = ConcurrentHashMap<String, Long>()
 
     // 通用会话级签名去重：Hit / Watch jump / NodeMatch rule / snapshot 共用，
     // key 带类别前缀，状态未变（同签名）不再重复写。
-    private val diagOnce = HashSet<String>()
+    private val diagOnce = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // UsageStats 没有心跳：3 秒只做一次采样，按包记“上一批事件”的签名，
     // 只有出现新事件时才写；切回旧包时事件没变也不会重打整批。
     private var lastUsageDiagAt = 0L
-    private val usageDiagSigByPkg = HashMap<String, String>()
+    private val usageDiagSigByPkg = ConcurrentHashMap<String, String>()
     private var usageDeniedLogged = false
     private val diagStamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
@@ -179,7 +184,13 @@ class SwapService : AccessibilityService() {
 
     override fun onDestroy() {
         stopEngineWatch()
-        CaptureSession.cancel("service destroyed")
+        if (BuildConfig.PREVIEW) {
+            CaptureSession.cancel("service destroyed")
+            runCatching { CaptureOverlay.hideAll() }
+            runCatching { ActivityCaptureOverlay.hideAll() }
+        }
+        runCatching { MarkOverlay.forceDismiss() }
+        MarkPick.clear()
         handler.removeCallbacksAndMessages(null)
         gate.clear()
         engine.reset()
@@ -234,7 +245,7 @@ class SwapService : AccessibilityService() {
 
         // 抓取会话只服务于目标包：目标包前台事件先交给 CaptureSession，
         // 并在这段时间内跳过替换规则，避免查看器刚打开页面就被换走。
-        if (CaptureSession.isActive()) {
+        if (BuildConfig.PREVIEW && CaptureSession.isActive()) {
             val capturePkg = CaptureSession.targetPkg()
             if (pkg == capturePkg) {
                 if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -355,7 +366,7 @@ class SwapService : AccessibilityService() {
         if (!watchRunning || !isInteractive() || MarkPick.active) return
         val fg = watchForeground() ?: return
         // 抓取会话期间目标包不跑替换规则，保证查看器打开时页面不会被换走。
-        if (CaptureSession.isActive() && CaptureSession.targetPkg() == fg) return
+        if (BuildConfig.PREVIEW && CaptureSession.isActive() && CaptureSession.targetPkg() == fg) return
         val rules = currentRules()
         // 同应用活动目标必须知道当前 Activity 类名；有替换会话时也要靠它
         // 判断“还在目标页”还是“已经切到来源应用其他页”。
@@ -406,6 +417,7 @@ class SwapService : AccessibilityService() {
 
         val now = System.currentTimeMillis()
         if (lastWatchAttemptKey == bundleKey && now - lastWatchAttemptAt < 500L) return
+        if (failBackoffKey == bundleKey && now < failBackoffUntil) return
         lastWatchAttemptKey = bundleKey
         lastWatchAttemptAt = now
         pendingLaunchKey = bundleKey
@@ -431,11 +443,24 @@ class SwapService : AccessibilityService() {
                 }
             }
             if (launched.isNotEmpty()) {
+                failBackoffKey = null
+                failBackoffCount = 0
+                failBackoffUntil = 0L
                 engine.onLaunch(
                     sourcePkg = fg,
                     targets = launched,
                     at = now,
                 )
+            } else {
+                failBackoffCount = if (failBackoffKey == bundleKey) {
+                    (failBackoffCount + 1).coerceAtMost(5)
+                } else {
+                    failBackoffKey = bundleKey
+                    1
+                }
+                val wait = 500L shl (failBackoffCount - 1).coerceIn(0, 4)
+                failBackoffUntil = now + wait
+                Log.add("Watch jump all targets failed, backoff ${wait}ms: $bundleKey")
             }
         } finally {
             if (pendingLaunchKey == bundleKey) pendingLaunchKey = null
@@ -918,7 +943,7 @@ class SwapService : AccessibilityService() {
     private fun retryMarks(key: String, ruleId: String, pkg: String, cls: String) {
         if (!pendingMarkAttempts.containsKey(key)) return
         // 抓取会话可能在这条重试排程之后才开始；目标包在抓取期间一律不触发。
-        if (CaptureSession.isActive() && CaptureSession.targetPkg() == pkg) {
+        if (BuildConfig.PREVIEW && CaptureSession.isActive() && CaptureSession.targetPkg() == pkg) {
             pendingMarkAttempts.remove(key)
             return
         }
@@ -963,7 +988,6 @@ class SwapService : AccessibilityService() {
         launchRule(rule, pkg, System.currentTimeMillis())
     }
 
-    @Synchronized
     private fun launchRule(
         r: Rule,
         pkg: String,
@@ -974,7 +998,7 @@ class SwapService : AccessibilityService() {
         skipForegroundCheck: Boolean = false
     ): Boolean {
         // 抓取器正在目标包上时，任何入口（事件 / watcher / 延迟重试）都不拉起。
-        if (CaptureSession.isActive() && CaptureSession.targetPkg() == pkg) {
+        if (BuildConfig.PREVIEW && CaptureSession.isActive() && CaptureSession.targetPkg() == pkg) {
             return false
         }
         // 单条路径的执行前兜底：已知前台不是来源包就绝不拉起。整组目标在
@@ -984,8 +1008,12 @@ class SwapService : AccessibilityService() {
             val foreground = foregroundPackage()
             if (foreground != null && foreground != pkg) return false
         }
-        if (gate.blocks(ruleKey(r), now)) return false
         if (r.targetValue.isEmpty()) return false
+        // 正式版不执行命令/广播/旧小程序原始 ID 目标；旧规则数据保留但不触发。
+        if (!BuildConfig.PREVIEW && (r.targetKind == "cmd" || r.targetKind == "broadcast" || r.targetKind == "wxmp")) {
+            Log.add("Skip preview-only target kind: ${r.targetKind}")
+            return false
+        }
         if (TargetRules.isSameSourcePage(r.sourceKind, r.sourceValue, r.targetKind, r.targetValue, pkg)) {
             Log.add("Skip target is same source page: $pkg")
             return false
@@ -1006,6 +1034,14 @@ class SwapService : AccessibilityService() {
             return false
         }
 
+        // 只在锁内做 250ms 规则级去重占位，真正的 startActivity / Shizuku / su
+        // 调用放到锁外，避免特权启动等待阻塞其它线程的规则判定与无障碍回调。
+        val key = ruleKey(r)
+        synchronized(launchGateLock) {
+            if (gate.blocks(key, now)) return false
+            gate.onLaunch(key, now)
+        }
+
         if (!launch(r.targetKind, r.targetValue)) return false
 
         // 只有 startActivity 真正接受后才算 Hit，避免“日志说命中、实际没起来”。
@@ -1014,10 +1050,6 @@ class SwapService : AccessibilityService() {
         if (diagOnce("hit", hitSig)) {
             Log.add("Hit $pkg -> ${r.targetValue} ($hitWhy)")
         }
-        gate.onLaunch(
-            ruleKey = ruleKey(r),
-            now = System.currentTimeMillis()
-        )
         return true
     }
 
@@ -1025,7 +1057,7 @@ class SwapService : AccessibilityService() {
         "app" -> r.sourceValue == pkg
         "activity" -> matchesActivity(pkg, eventCls, r.sourceValue) ||
             (usageCls != null && matchesActivity(pkg, usageCls, r.sourceValue))
-        "wxmp" -> pkg == MiniPrograms.WECHAT_PACKAGE && screenContainsText(r.sourceValue, pkg)
+        "wxmp" -> BuildConfig.PREVIEW && pkg == MiniPrograms.WECHAT_PACKAGE && screenContainsText(r.sourceValue, pkg)
         "url" -> screenContainsText(r.sourceValue, pkg)
         else -> false
     }
