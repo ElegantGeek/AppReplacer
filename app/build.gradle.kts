@@ -10,15 +10,15 @@ val signingProps = Properties().apply {
 }
 
 android {
-    namespace = "com.appreplacer.app"
+    namespace = "com.elegantgeek.appreplacer"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.appreplacer.app"
+        applicationId = "com.elegantgeek.appreplacer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 171
-        versionName = "3.0.1"
+        versionCode = 172
+        versionName = "4.0.0"
     }
 
     val releaseStoreFile = rootProject.file("keys/release.jks")

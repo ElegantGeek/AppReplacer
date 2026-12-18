@@ -27,3 +27,6 @@ dist/
 *.aab
 *.tar.gz
 *.log
+
+# 发布手册只存私有云 /webdav/RELEASE.md，不进公开仓库
+RELEASE.md

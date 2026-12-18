@@ -1,10 +1,10 @@
 # 入口组件（AndroidManifest 声明，由系统实例化）：保留类与生命周期回调。
--keep class com.appreplacer.app.App { public protected *; }
--keep class com.appreplacer.app.HomeActivity { public protected *; }
--keep class com.appreplacer.app.PinRequestActivity { public protected *; }
--keep class com.appreplacer.app.ShortcutActivity { public protected *; }
--keep class com.appreplacer.app.SwapService { public protected *; }
--keep class com.appreplacer.app.UpdateFileProvider { public protected *; }
+-keep class com.elegantgeek.appreplacer.App { public protected *; }
+-keep class com.elegantgeek.appreplacer.HomeActivity { public protected *; }
+-keep class com.elegantgeek.appreplacer.PinRequestActivity { public protected *; }
+-keep class com.elegantgeek.appreplacer.ShortcutActivity { public protected *; }
+-keep class com.elegantgeek.appreplacer.SwapService { public protected *; }
+-keep class com.elegantgeek.appreplacer.UpdateFileProvider { public protected *; }
 
 # Shizuku SDK 与绑定 Provider。
 -keep class rikka.shizuku.** { public protected *; }
