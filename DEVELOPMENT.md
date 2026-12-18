@@ -8,7 +8,7 @@
 
 AppReplacer 是一个原生 Android 应用：通过无障碍服务观察前台应用，在命中规则时把当前应用替换成用户指定的去处。界面使用 Kotlin + 原生 View 自绘，不使用 WebView、不加载任何 HTML 预览。
 
-- 包名 / applicationId：`com.appreplacer.app`
+- 包名 / applicationId：`com.elegantgeek.appreplacer`（preview 追加 `.preview`，4.0.0 起）
 - 版本文件：`app/build.gradle.kts`
 - 最低 SDK：以 `app/build.gradle.kts` 现状为准
 - 构建：`./gradlew :app:assembleRelease`
@@ -40,12 +40,13 @@ AppReplacer 是一个原生 Android 应用：通过无障碍服务观察前台�
 - Android adaptive icon 分两套资源：`drawable-xxxhdpi/ic_launcher_mark.webp` 是浅色前景，`drawable-night-xxxhdpi/ic_launcher_mark.webp` 是夜间前景；背景分别由 `drawable/ic_launcher_bg.xml`（`#FFFFFF`）和 `drawable-night/ic_launcher_bg.xml`（`#070A09`）提供。
 - 前景是透明 Alpha，整体主体缩到 `210/432`（2.27.3 的 `280/432` 的 3/4），给 Android launcher 遮罩留安全区；`artwork/app-icon-1024.png` 是浅色展示稿，`artwork/app-icon-night-1024.png` 是夜间展示稿，`artwork/adaptive-preview-*.png` 是圆形 / squircle 遮罩预览。
 
-### 2.4 智能球星芒
+### 2.4 星芒玻璃球
 
-- 星芒资产为 `drawable-nodpi/ic_sparkle_gloss.png`（浅色石墨）与 `ic_sparkle_gloss_dark.png`（夜间银灰），512×512 透明 PNG。
-- 轮廓固定为短厚四尖：四尖比旧版更短、腰部更厚，尖端有小圆角，主体占画布约 86%，在球内按 `r * 0.78` 绘制，视觉高度约为球径的 67%。
-- 材质只做石墨 / 银灰缎面渐变：左上略亮、中心近黑（夜间为银灰）、右下压深；不加硬白高光、发光、描边或外投影。
-- 管理态仍由 `Sparkle.draw(..., tint = skin.accent)` 整体染绿，不另做第二套星芒资源。
+- 4.0.1 起由 main 源集共享的 `StarGlassRenderer` + `StarGlassView` 纯 Canvas / Shader 绘制，release 与 preview 共用同一套实现，不再使用 `ic_sparkle_gloss*.png` 位图资产。
+- 几何固定：球体直径填满控件 95.4%；星芒尺寸 0.615×控件；四段三次贝塞尔、`K=0.275`，控制点贴近中心十字轴，形成长针尖 + 深凹弧。
+- 材质：冷灰透明玻璃底、左上云雾反光、左侧纵向反光带、右下弧面反光、厚玻璃壁外缘高光、内侧柔和折射脊、轻微底雾与内阴影；星芒中心暖白 `#FFFCF6` → 翼尖冷银灰；全部 Canvas / Shader 代码绘制，无位图贴图。
+- 按压：球体 0.93、星芒 1.08、暗层 16%；阻尼弹簧球 300 / 17.5、星芒 460 / 43；禁用态 45% 透明；浅色模式保持同一玻璃语言并保证星芒 / 描边可读。
+- 底部导航球 `DockView` 与抓取悬浮球 `MarkBallView` 共用渲染器；管理态由 `StarGlassRenderer` 的 `tint = skin.accent` 染绿，隐藏 / 吸入动画保留。旧 `Ui.kt` 的 `Sparkle` 仅作为纯路径 / 渐变兼容包装。
 
 ## 3. 核心交互不变量
 

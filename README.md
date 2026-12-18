@@ -2,20 +2,28 @@
 
 纯原生 Kotlin + Android View 自绘的自动替换工具：监听前台应用 / 活动页，命中来源与页面识别条件后自动拉起替换目标。无 WebView 界面、无 Flutter、无第三方 UI 库。
 
-GitHub 仓库：https://github.com/ElegantGeek/AppReplacer　｜　最新发布：[v4.0.0](https://github.com/ElegantGeek/AppReplacer/releases/tag/v4.0.0)（正式）· [v4.0.0-preview.1](https://github.com/ElegantGeek/AppReplacer/releases/tag/v4.0.0-preview.1)（预览）
+GitHub 仓库：https://github.com/ElegantGeek/AppReplacer　｜　最新发布：[v4.0.1](https://github.com/ElegantGeek/AppReplacer/releases/tag/v4.0.1)（正式）· [v4.0.1-preview.1](https://github.com/ElegantGeek/AppReplacer/releases/tag/v4.0.1-preview.1)（预览）
 
-## 版本与包名（4.0.0 破坏性变更）
+## 版本与包名（4.0.0 起新包名）
 
 | 通道 | 包名 | versionName | versionCode | 应用名 |
 |---|---|---|---|---|
-| release | `com.elegantgeek.appreplacer` | `4.0.0` | 172 | 替换应用 |
-| preview | `com.elegantgeek.appreplacer.preview` | `4.0.0-preview.1` | 172 | 替换应用 Preview |
+| release | `com.elegantgeek.appreplacer` | `4.0.1` | 173 | 替换应用 |
+| preview | `com.elegantgeek.appreplacer.preview` | `4.0.1-preview.1` | 173 | 替换应用 Preview |
 
-- **包名迁移**：4.0.0 起由 `com.appreplacer.app*` 正式迁到 `com.elegantgeek.appreplacer*`；新旧包名不构成覆盖安装，需要手动卸载旧版后安装 4.0.0（旧版历史发布保留不删）。
+- **包名迁移**：4.0.0 起由 `com.appreplacer.app*` 正式迁到 `com.elegantgeek.appreplacer*`；4.0.1 沿用新包名，新旧包名不构成覆盖安装，需要手动卸载旧版后安装（旧版历史发布保留不删）。
 - **旧数据迁移**：preview 新版可通过设置卡「导出配置 / 导入配置」迁移规则、控件、活动页、快捷方式；旧版 release 无导出功能，不做自动迁移。旧小程序 / 广播 / 活动目标规则与旧纯文字标记在读取 / 导入时按失效过滤，不静默误触发。
 - 两通道共用同一正式签名证书（SHA-256 `91f8bb74ebcd2535c3462eec5c31e021d82bf4701c4207c7fd39d0ac72a5cc71`），可同时安装；ABI 为 `arm64-v8a` + `armeabi-v7a`。
 
-## 4.0.0 改动摘要
+## 4.0.1 改动摘要
+
+- **统一星芒玻璃球**：main 源集新增共享 `StarGlassRenderer` + `StarGlassView`，release 与 preview 共用同一套绘制/视图，不做通道分叉。
+- **纯 Canvas / Shader 绘制**：球体直径填满控件 95.4%，星芒尺寸 0.615×控件；星芒四段三次贝塞尔、`K=0.275`（控制点贴近中心十字轴，长针尖 + 深凹弧）；暖白中心 `#FFFCF6` → 冷银灰翼尖。冷灰玻璃底、左上云雾反光、左侧纵向反光带、右下弧面反光、厚玻璃壁外缘高光、内侧折射脊、底雾与内阴影全部代码绘制，不使用位图贴图。
+- **按压与状态**：球体 0.93、星芒 1.08、暗层 16%，弹簧参数球 300 / 17.5、星芒 460 / 43；禁用态 45% 透明；浅色模式使用同一玻璃语言并提高星芒/描边对比度。
+- **入口统一**：`Ui.kt` 的 `Sparkle` 改为纯路径 + 径向渐变；`DockView` 底部导航球（含 manage 态强调色、隐藏/吸入动画）与 `CaptureBallView` 的 `MarkBallView` 抓取悬浮球统一为同一渲染器与按压反馈；删除 `ic_sparkle_gloss*.png` 旧位图资产。
+- **性能与测试**：Paint / Path / Shader 按尺寸、主题、tint 缓存，不在 onDraw 中每帧创建；新增 `StarGlassTest` 6 项（几何、路径、弹簧、状态、渲染与共享 View），全量单测 322 项全绿。
+
+## 4.0.0 改动摘要（历史）
 
 - **彻底移除**：微信 / 支付宝小程序（含原始 ID、影子 Parcel 类、Shizuku 特权启动、快捷方式拉起）、广播目标、独立文字标记（`KIND_TEXT/BOTH`、文字标记页、文字匹配与识别页筛选）。控件标记保留。
 - **识别库重构**：抓取控件、识别当前活动页都写入对应应用的「识别」库；识别页每个应用下分「控件」「活动页」两组，可折叠展开、多选管理、删除。规则编辑器「页面识别」可同时多选控件与活动页；活动页作为来源侧条件真正参与匹配（前台 Activity 命中即生效）。「替换为」只保留选择应用 / 快捷方式 / 智能识别，不再有「活动页面」目标类型。
@@ -55,7 +63,7 @@ GitHub 仓库：https://github.com/ElegantGeek/AppReplacer　｜　最新发布�
 
 ```bash
 # JDK 17，Android SDK platform 35 / build-tools 35.0.0
-./gradlew testPreviewUnitTest          # 全量 JVM 单测（当前 316 项，0 失败）
+./gradlew testPreviewUnitTest          # 全量 JVM 单测（当前 322 项，0 失败）
 ./gradlew :app:assembleRelease :app:assemblePreview
 ```
 

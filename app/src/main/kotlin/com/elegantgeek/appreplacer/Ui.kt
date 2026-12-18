@@ -2,14 +2,11 @@ package com.elegantgeek.appreplacer
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
@@ -460,12 +457,10 @@ class GlassCloseButton(
     }
 }
 
-/** 星芒资产：短厚四尖、尖端小圆角，石墨 / 银灰缎面渐变，无硬高光和外投影。 */
+/** 星芒：纯路径 + 径向渐变，与星芒玻璃球共用同一套几何（不再使用位图资产）。 */
 object Sparkle {
-    private var light: Bitmap? = null
-    private var dark: Bitmap? = null
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val dest = RectF()
+    private var density = -1f
+    private var renderer: StarGlassRenderer? = null
 
     fun draw(
         context: Context,
@@ -476,36 +471,17 @@ object Sparkle {
         night: Boolean,
         tint: Int? = null
     ) {
-        val bitmap = bitmap(context, night) ?: return
-        val size = radius * 2f
-        dest.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
-        paint.colorFilter = tint?.let { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) }
-        canvas.drawBitmap(bitmap, null, dest, paint)
-        paint.colorFilter = null
+        val d = context.resources.displayMetrics.density
+        val r = renderer?.takeIf { density == d } ?: StarGlassRenderer(d).also {
+            density = d
+            renderer = it
+        }
+        r.drawStarOnly(canvas, cx, cy, radius, night, tint)
     }
 
-    private fun bitmap(context: Context, night: Boolean): Bitmap? {
-        val cached = if (night) dark else light
-        if (cached != null && !cached.isRecycled) return cached
-        val id = if (night) R.drawable.ic_sparkle_gloss_dark else R.drawable.ic_sparkle_gloss
-        val decoded = runCatching {
-            BitmapFactory.decodeResource(context.resources, id)
-        }.getOrNull() ?: return null
-        if (night) dark = decoded else light = decoded
-        return decoded
-    }
-
-    /** 旧矢量路径保留给纯几何场景，新界面统一走 [draw]。 */
-    fun path(cx: Float, cy: Float, r: Float, k: Float = 0.16f): Path {
-        val p = Path()
-        p.moveTo(cx, cy - r)
-        p.quadTo(cx + k * r, cy - k * r, cx + r, cy)
-        p.quadTo(cx + k * r, cy + k * r, cx, cy + r)
-        p.quadTo(cx - k * r, cy + k * r, cx - r, cy)
-        p.quadTo(cx - k * r, cy - k * r, cx, cy - r)
-        p.close()
-        return p
-    }
+    /** 与玻璃球芯一致的星芒路径：四段三次贝塞尔，K 默认 0.275。 */
+    fun path(cx: Float, cy: Float, r: Float, k: Float = StarGlassRenderer.STAR_K): Path =
+        StarGlassRenderer.buildStarPath(cx, cy, r, k)
 }
 
 /** 一像素的横向分隔，浅到几乎只是「气口」。 */

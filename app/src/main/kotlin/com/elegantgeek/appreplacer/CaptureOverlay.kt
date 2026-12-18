@@ -176,6 +176,7 @@ object CaptureOverlay {
                     startY = lp.y
                     dragging = false
                     moved = false
+                    (ball as? StarGlassView)?.setPressFeedback(true)
                     ball.removeCallbacks(longPress)
                     ball.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                     true
@@ -186,6 +187,7 @@ object CaptureOverlay {
                     if (!dragging && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > slop) {
                         // 长按计时未到就滑动：视为普通点击前的移动，取消拖拽资格。
                         moved = true
+                        (ball as? StarGlassView)?.setPressFeedback(false)
                         ball.removeCallbacks(longPress)
                     }
                     if (dragging) {
@@ -196,6 +198,7 @@ object CaptureOverlay {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    (ball as? StarGlassView)?.setPressFeedback(false)
                     ball.removeCallbacks(longPress)
                     if (dragging) snapToEdge() else if (!moved) v.performClick()
                     dragging = false
@@ -203,6 +206,7 @@ object CaptureOverlay {
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    (ball as? StarGlassView)?.setPressFeedback(false)
                     ball.removeCallbacks(longPress)
                     if (dragging) snapToEdge() else remember()
                     dragging = false

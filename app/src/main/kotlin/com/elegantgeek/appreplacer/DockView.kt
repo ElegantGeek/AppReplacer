@@ -43,9 +43,6 @@ class DockView(context: Context) : View(context) {
             liquid = null
             liquidSrc = null
             liquidKey = ""
-            ballLiquid = null
-            ballLiquidSrc = null
-            ballLiquidKey = ""
             invalidate()
         }
 
@@ -125,9 +122,6 @@ class DockView(context: Context) : View(context) {
             liquid = null
             liquidSrc = null
             liquidKey = ""
-            ballLiquid = null
-            ballLiquidSrc = null
-            ballLiquidKey = ""
             invalidate()
         }
 
@@ -136,20 +130,45 @@ class DockView(context: Context) : View(context) {
     private var liquidKey = ""
     private val liquidPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private var ballLiquid: Shader? = null
-    private var ballLiquidSrc: Bitmap? = null
-    private var ballLiquidKey = ""
-    private val ballGlass = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ballSheen = Paint(Paint.ANTI_ALIAS_FLAG)
-
     private val barRect = RectF()
     private val lensRect = RectF()
     private val ballRect = RectF()
+    private val starRenderer = StarGlassRenderer(resources.displayMetrics.density)
+    private val ballPress = StarSpringValue(
+        0f, StarGlassRenderer.SPRING_BALL_STIFFNESS, StarGlassRenderer.SPRING_BALL_DAMPING
+    )
+    private val starPress = StarSpringValue(
+        0f, StarGlassRenderer.SPRING_STAR_STIFFNESS, StarGlassRenderer.SPRING_STAR_DAMPING
+    )
+    private var pressRunning = false
+    private var lastPressStep = 0L
+    private val pressTick = object : Runnable {
+        override fun run() {
+            if (!pressRunning) return
+            val now = SystemClock.uptimeMillis()
+            val dt = ((now - lastPressStep).coerceIn(1L, 33L)) / 1000f
+            lastPressStep = now
+            val ballMoving = ballPress.step(dt)
+            val starMoving = starPress.step(dt)
+            invalidate()
+            if (ballMoving || starMoving) postOnAnimation(this) else pressRunning = false
+        }
+    }
+
+    private fun setBallPressed(on: Boolean) {
+        val active = on && !ballHidden
+        ballPress.setGoal(if (active) 1f else 0f)
+        starPress.setGoal(if (active) 1f else 0f)
+        if (!pressRunning) {
+            pressRunning = true
+            lastPressStep = SystemClock.uptimeMillis()
+            postOnAnimation(pressTick)
+        }
+    }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hi = Paint(Paint.ANTI_ALIAS_FLAG)
     private val label = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ballRim = Paint(Paint.ANTI_ALIAS_FLAG)
     private val barRim = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val longPress = Runnable {
@@ -287,44 +306,6 @@ class DockView(context: Context) : View(context) {
                 liquid = it
                 liquidSrc = bmp
                 liquidKey = key
-            }
-        }.getOrNull()
-    }
-
-    /** 圆球单独取一块屏幕背影做圆形透镜；缓存键跟球位、皮肤和截图绑定。 */
-    private fun ensureBallLiquid(): Shader? {
-        if (Build.VERSION.SDK_INT < 33) return null
-        val bmp = backdrop ?: return null
-        if (ballD <= 0f) return null
-        val key = bmp.hashCode().toString() + "|" + ballRect.left.toInt() + "|" + ballRect.top.toInt() + "|" + skin.hashCode()
-        if (ballLiquid != null && ballLiquidSrc === bmp && ballLiquidKey == key) return ballLiquid
-        return runCatching {
-            val loc = IntArray(2)
-            getLocationOnScreen(loc)
-            val sx = bmp.width.toFloat() / width
-            val sy = bmp.height.toFloat() / context.resources.displayMetrics.heightPixels
-            val src = Rect(
-                (ballRect.left * sx).toInt().coerceIn(0, bmp.width - 1),
-                ((loc[1] + ballRect.top) * sy).toInt().coerceIn(0, bmp.height - 1),
-                (ballRect.right * sx).toInt().coerceIn(1, bmp.width),
-                ((loc[1] + ballRect.bottom) * sy).toInt().coerceIn(1, bmp.height)
-            )
-            if (src.width() < 2 || src.height() < 2) return null
-            val local = Bitmap.createBitmap(bmp, src.left, src.top, src.width(), src.height())
-            // 球体比底条再冷半度、再透一点，白底上也能看出玻璃体积。
-            val base = if (skin.night) 0xFF30343A.toInt() else 0xFFF7F9FB.toInt()
-            val a = if (skin.night) 0.64f else 0.66f
-            val tint = Color.argb(
-                (255f * a).toInt(),
-                Color.red(base), Color.green(base), Color.blue(base)
-            )
-            LiquidGlass.build(
-                local, ballD, ballD, ballD / 2f, tint,
-                context.dp(8f), context.dp(0.6f)
-            ).also {
-                ballLiquid = it
-                ballLiquidSrc = bmp
-                ballLiquidKey = key
             }
         }.getOrNull()
     }
@@ -538,110 +519,20 @@ class DockView(context: Context) : View(context) {
     private fun drawBall(canvas: Canvas) {
         val cx = ballRect.centerX()
         val cy = ballRect.centerY()
-        val r = ballD / 2f
-
-        // 真玻璃球：有屏幕背影时用 AGSL 圆形透镜，透出背后的折射；
-        // 取不到背影时退回半透明玻璃渐变，仍然保留通透感。
-        val glass = ensureBallLiquid()
-        if (glass != null) {
-            ballGlass.shader = glass
-            canvas.save()
-            canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
-            canvas.drawCircle(cx, cy, r, ballGlass)
-            canvas.restore()
-            ballGlass.shader = null
-        } else {
-            backdrop?.let { bmp ->
-                val loc = IntArray(2)
-                getLocationOnScreen(loc)
-                val sx = bmp.width.toFloat() / width
-                val sy = bmp.height.toFloat() / context.resources.displayMetrics.heightPixels
-                val src = Rect(
-                    (ballRect.left * sx).toInt().coerceIn(0, bmp.width - 1),
-                    ((loc[1] + ballRect.top) * sy).toInt().coerceIn(0, bmp.height - 1),
-                    (ballRect.right * sx).toInt().coerceIn(1, bmp.width),
-                    ((loc[1] + ballRect.bottom) * sy).toInt().coerceIn(1, bmp.height)
-                )
-                canvas.save()
-                canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
-                canvas.drawBitmap(bmp, src, ballRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                canvas.restore()
-            }
-            val veil = Paint(Paint.ANTI_ALIAS_FLAG)
-            veil.shader = LinearGradient(
-                cx - r, cy - r, cx + r, cy + r,
-                if (skin.night) intArrayOf(0xA6202228.toInt(), 0x8C141619.toInt(), 0xA6202228.toInt())
-                else intArrayOf(0xE2F7F9FB.toInt(), 0xDAEEF2F6.toInt(), 0xDAEDF1F5.toInt()),
-                null, Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, r, veil)
-        }
-
-        // 用同一层很薄的白色玻璃雾把球的亮度拉回和长条同一档；
-        // 它只做整体归一，不改变背后折射的方向。
-        val ballVeil = Paint(Paint.ANTI_ALIAS_FLAG)
-        ballVeil.color = if (skin.night) 0x1AFFFFFF else 0x4DFFFFFF
-        canvas.save()
-        canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
-        canvas.drawCircle(cx, cy, r, ballVeil)
-        canvas.restore()
-
-        // 一层很薄的液态柔光，再加一颗小的镜面高光；不做整颗球的立体渐变。
-        ballSheen.shader = RadialGradient(
-            cx - r * 0.36f, cy - r * 0.42f, r * 1.15f,
-            intArrayOf(if (skin.night) 0x38FFFFFF else 0x5AFFFFFF, Color.TRANSPARENT),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, r, ballSheen)
-        ballSheen.shader = RadialGradient(
-            cx - r * 0.43f, cy - r * 0.48f, r * 0.17f,
-            intArrayOf(if (skin.night) 0x99FFFFFF.toInt() else 0xD0FFFFFF.toInt(), Color.TRANSPARENT),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, r, ballSheen)
-        ballSheen.shader = null
-
-        // 底部一点很淡的透射光，让球心不是一块死灰。
-        val caustic = Paint(Paint.ANTI_ALIAS_FLAG)
-        caustic.shader = RadialGradient(
-            cx - r * 0.16f, cy + r * 0.54f, r * 0.46f,
-            intArrayOf(if (skin.night) 0x1AFFFFFF else 0x1EFFFFFF, Color.TRANSPARENT),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.save()
-        canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
-        canvas.drawCircle(cx, cy, r, caustic)
-        canvas.restore()
-
-        // 只在边缘压一圈很薄的暗，中心保持通透，避免球心到球底出现大面积灰雾。
-        val edgeShade = Paint(Paint.ANTI_ALIAS_FLAG)
-        edgeShade.shader = RadialGradient(
-            cx, cy, r * 0.70f,
-            intArrayOf(Color.TRANSPARENT, if (skin.night) 0x12000000 else 0x06000000),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.save()
-        canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
-        canvas.drawCircle(cx, cy, r, edgeShade)
-        canvas.restore()
-
-        // 单圈渐变收边：左上亮、右下暗，只留一条边。
-        ballRim.style = Paint.Style.STROKE
-        ballRim.strokeWidth = context.dp(1.0f)
-        ballRim.shader = LinearGradient(
-            cx - r, cy - r, cx + r, cy + r,
-            if (skin.night) intArrayOf(0x88FFFFFF.toInt(), 0x20FFFFFF, 0x2A000000)
-            else intArrayOf(0xCCFFFFFF.toInt(), 0x2AFFFFFF, 0x26000000),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, r - context.dp(0.45f), ballRim)
-        ballRim.shader = null
-        ballRim.style = Paint.Style.FILL
-
-        // 星芒在玻璃球里留出呼吸位，不再顶到收边。
-        Sparkle.draw(
-            context, canvas, cx, cy, r * 0.78f, skin.night,
-            tint = if (manage) skin.accent else null
+        val bp = ballPress.value.coerceIn(0f, 1f)
+        val sp = starPress.value.coerceIn(0f, 1f)
+        val ballScale = 1f + (StarGlassRenderer.PRESS_BALL_SCALE - 1f) * bp
+        val starScale = 1f + (StarGlassRenderer.PRESS_STAR_SCALE - 1f) * sp
+        starRenderer.draw(
+            canvas = canvas,
+            cx = cx,
+            cy = cy,
+            controlSize = ballD,
+            night = skin.night,
+            tint = if (manage) skin.accent else null,
+            ballScale = ballScale,
+            starScale = starScale,
+            dim = StarGlassRenderer.PRESS_DIM_ALPHA * bp
         )
     }
 
@@ -662,6 +553,7 @@ class DockView(context: Context) : View(context) {
                 afterBall = false
                 manageTap = false
                 if (inBall) {
+                    setBallPressed(true)
                     postDelayed(longPress, 520)
                 } else if (manage) {
                     // 管理栏只响应三格点击，不跟手、不画选中镜片。
@@ -701,6 +593,7 @@ class DockView(context: Context) : View(context) {
                 val dt = SystemClock.uptimeMillis() - downAt
                 val wasDragging = navDragging
                 navDragging = false
+                setBallPressed(false)
                 if (inBall) {
                     val opening = inSuckIn && suckAnimator?.isRunning == true && suck < 0.98f
                     if (opening) {
@@ -750,6 +643,7 @@ class DockView(context: Context) : View(context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress)
+                setBallPressed(false)
                 drag = false
                 navDragging = false
                 manageTap = false

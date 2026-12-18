@@ -17,8 +17,8 @@ android {
         applicationId = "com.elegantgeek.appreplacer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 172
-        versionName = "4.0.0"
+        versionCode = 173
+        versionName = "4.0.1"
     }
 
     val releaseStoreFile = rootProject.file("keys/release.jks")

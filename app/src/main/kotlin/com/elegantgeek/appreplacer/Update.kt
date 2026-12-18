@@ -1044,7 +1044,7 @@ object Update {
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "AppReplacer/4.0.0")
+            setRequestProperty("User-Agent", "AppReplacer/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Referer", SHARE_LINK.referer)
             if (postBody != null) {
                 doOutput = true
